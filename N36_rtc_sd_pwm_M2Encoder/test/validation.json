@@ -5,29 +5,36 @@
     "world_scenarios": 15,
     "max_tracking_error_deg": 0.380005,
     "max_pulse_ms": 200,
-    "checks": 2430155,
+    "checks": 2430190,
     "physical_proven": false
   },
   "sketch": [
     {
-      "sketch_checks": 29745,
+      "sketch_checks": 29756,
       "motor_enabled_in_stub": false,
       "scan_profile_in_build": false,
       "max_pulse_ms": 0,
       "esp32_emulated": false
     },
     {
-      "sketch_checks": 29745,
+      "sketch_checks": 29756,
       "motor_enabled_in_stub": true,
       "scan_profile_in_build": false,
       "max_pulse_ms": 200,
       "esp32_emulated": false
     },
     {
-      "sketch_checks": 29746,
+      "sketch_checks": 29757,
       "motor_enabled_in_stub": false,
       "scan_profile_in_build": true,
       "max_pulse_ms": 0,
+      "esp32_emulated": false
+    },
+    {
+      "sketch_checks": 29756,
+      "motor_enabled_in_stub": true,
+      "scan_profile_in_build": false,
+      "max_pulse_ms": 200,
       "esp32_emulated": false
     }
   ],
@@ -46,6 +53,12 @@
     "oversized_sun_gap_accepted",
     "resolve_budget_unbounded",
     "resolve_ignores_sensor_fault",
+    "resolve_arm_cap_removed",
+    "resolve_refill_without_hold",
+    "hold_unbounded",
+    "hold_ignores_sensor_fault",
+    "hold_covers_every_error",
+    "hold_off_by_default",
     "scan_receipt_result_ignored",
     "scan_retries_forever",
     "scanning_read_as_stopped",
@@ -60,11 +73,11 @@
     "include/FlightLog.h": "57626b9733a8a4c58667c42186c1a39ebc217cea2716fcb508dd617832cac0f8",
     "include/ScanControl.h": "39385fd99e19a1be5f6c4a9b337c5630c5971d07931c3db19ab2d569cda5d991",
     "include/SunTable.h": "fc575d2ff50bf439c4a695babb8a51197a85004ce318d6d0e8418986f4ce97f8",
-    "include/Tracking.h": "8a6fa970405c061d90520daaff5f82e9e650792daf3056cdca733218e8984559",
+    "include/Tracking.h": "4ddc0954255261c70c4b1a6c54651d7df2b54c2351733cc2ed65824a20d02331",
     "platformio.ini": "6abd5e76c0ff6835743ad54b224c422f54bbd7476181d4432d18d4a73241e94d",
-    "src/main.cpp": "acab2d7e9892b5f3d488147dac9a86a5cc6c17c1c15ae264078fb05a1374e971",
-    "test/run_world.py": "6f54c6e59d91cbd6e79daa9f33d48b3a81729e64ea1b5e65b35b6b622d7d6e40",
-    "test/sketch_world.cpp": "19e05d7e71762307431a97dff37c0743da238e4b32d02ee925ef62b99f5f5f3c",
+    "src/main.cpp": "8572c83143099e46f6f74b3ca7cb279ba8bdfc46cc083f84be82aea69fd76cef",
+    "test/run_world.py": "6f30da142a7540f48fe1b9609855460b1c5510412694ba08afdf83d39143417a",
+    "test/sketch_world.cpp": "1bed17bfd3da264242ebed990619d54c01b2cb11f71fb8a2876adb81370fc711",
     "test/stubs/Adafruit_BNO055.h": "8e3ed1e1a03dcb469d91c59e1db45211b3c48550a14433227538fe2d85795153",
     "test/stubs/Arduino.h": "e5b807dd0a42c9df8c708dac6bacf6ecfa24987c16943c01a5a6e5befa71e51a",
     "test/stubs/M5Stack.h": "0de6bbcd7a6dc17489360cff4588d6fe3cf14cecd8689896e6b47e11f7993949",
@@ -73,6 +86,6 @@
     "test/stubs/Wire.h": "a984b2479ca0829fddf87930539317185329a452acc226c2fbcc031876b74a04",
     "test/stubs/esp_system.h": "5878b2c3e5cc20258320c8aab4c290c27c1825d2005c3f8c2567656f046764d7",
     "test/stubs/esp_task_wdt.h": "e658b0cef967ee094c5535f513d7df0fd5f4f11a688c2b8aee2ff6fbd061dfaf",
-    "test/world_model.cpp": "7dbaae3e420977ab09011a63686073963e8dbebbe906f77cf9c3723a11b8e473"
+    "test/world_model.cpp": "e47122de5618b20b0f647651bf4ec9c253555036209f0eca938a8535ed610363"
   }
 }
