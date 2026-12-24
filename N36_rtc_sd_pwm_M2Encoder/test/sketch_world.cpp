@@ -57,8 +57,12 @@ int main() {
     // Diagnostics are read only while the reading is unusable or degraded, never during PWM.
     reset(); diagnosticFrame(Wire,0x04,3); qualityFrame(Wire,0x003,0x004); Wire.status[7]|=m2enc::Degraded;
     for(fake_ms=300;fake_ms<2500;++fake_ms)loop();
-    CHECK(diag_ok && diag_reset_cause==0x04 && diag_fault_count==3 && dead_sensors==2 && suspect_sensors==1);
+    CHECK(diag_ok && quality_ok && diag_reset_cause==0x04 && diag_fault_count==3 && dead_sensors==2 && suspect_sensors==1);
     CHECK(Wire.command_count==0);
+    // Without a completed CAPTURE the masks say nothing: the counts are unknown and the log leaves the field empty.
+    reset(); diagnosticFrame(Wire,0x04,3); qualityFrame(Wire,0,0,0); Wire.status[7]|=m2enc::Degraded; fake_log.clear();
+    for(fake_ms=300;fake_ms<2500;++fake_ms)loop();
+    CHECK(diag_ok && !quality_ok && fake_log.find(",4,3,\n")!=std::string::npos && fake_log.find(",4,3,0\n")==std::string::npos);
     // A stopped sensor: B configures and starts only when the build carries a profile; arming needs a second B.
     reset(); Wire.status[6]=3; Wire.status[25]&=~2;
     for(fake_ms=300;fake_ms<400;++fake_ms)loop();

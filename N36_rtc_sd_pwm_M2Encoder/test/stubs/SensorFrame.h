@@ -8,9 +8,11 @@ inline void diagnosticFrame(TwoWire& bus,uint8_t reset_cause,uint16_t fault_coun
     bus.diagnostic.fill(0); bus.diagnostic[0]=0xe6; bus.diagnostic[1]=1; bus.diagnostic[2]=1;
     m2enc::em_p16(bus.diagnostic.data()+4,fault_count); bus.diagnostic[23]=1; bus.diagnostic[24]=reset_cause; bus.diagnostic[25]=1;
 }
-// Frozen candidate quality: complete, fresh, with dead/suspect sensor masks.
-inline void qualityFrame(TwoWire& bus,uint16_t dead_mask,uint16_t suspect_mask) {
+// Frozen candidate quality: complete, fresh, with dead/suspect sensor masks of capture `capture_id`.
+// Capture id 0 is the sensor's state before any CAPTURE: the masks are zero and say nothing.
+inline void qualityFrame(TwoWire& bus,uint16_t dead_mask,uint16_t suspect_mask,uint32_t capture_id=1) {
     bus.quality.fill(0); bus.quality[0]=0xe4; bus.quality[1]=1; bus.quality[2]=3;
+    m2enc::em_p32(bus.quality.data()+4,capture_id);
     m2enc::em_p16(bus.quality.data()+10,dead_mask); m2enc::em_p16(bus.quality.data()+12,suspect_mask);
     m2enc::em_p32(bus.quality.data()+20,150000);
 }
@@ -26,7 +28,7 @@ inline void sensorFrame(TwoWire& bus,float angle) {
     m2enc::em_p16(bus.position.data()+4,cell);
     m2enc::em_p32(bus.position.data()+6,uint32_t(cell)*200);
     m2enc::em_p32(bus.position.data()+18,150000);
-    diagnosticFrame(bus,0x01,0); qualityFrame(bus,0,0);
+    diagnosticFrame(bus,0x01,0); qualityFrame(bus,0,0,0);
 }
 // A running sensor without a lock, as the board builds the frame (encoder_device.c ed_status): state 0 (waiting for
 // fresh reads) or 1 (reacquiring), valid bit clear, cell 0xffff, no remaining time, Absolute cleared and NeedMotion

@@ -136,6 +136,9 @@ never from a no-load bench figure.
 While the reading is unusable or degraded, and never during PWM, the sketch
 reads the board diagnostic (reset cause, fault count) and the candidate quality
 (dead and suspect sensor counts) once per second and shows them on the display.
+The sensor fills the dead and suspect masks only when a CAPTURE completes, and
+N36 sends no CAPTURE, so without a completed capture the display shows
+`dead=- sus=-` and the log's `dead` field is empty: unknown, not zero.
 These are read-only selectors; the sketch still sends no command by default.
 
 `N36_SCAN_PERIOD_US`, `N36_SCAN_SETTLE_US`, `N36_SCAN_BLANK_US`,
