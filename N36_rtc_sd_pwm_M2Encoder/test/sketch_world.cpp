@@ -81,17 +81,30 @@ int main() {
     for(fake_ms=300;fake_ms<400;++fake_ms)loop();
     CHECK(observation.valid); M5.BtnB.pressed=true; loop(); CHECK(tracker.armed() && Wire.command_count==0);
     // A running sensor without a lock (state 1): B never re-configures it; with or without a profile no command is sent.
-    // B arms instead: the blind resolve pulses of one loss run (motor builds only), then the hold, then the stop latches.
+    // B arms instead: the blind resolve pulses of one loss run (PWM only in motor builds), then the tracker stays armed
+    // with the motor off and NEED MOTION for N36_HOLD_MS after the last pulse and its gap, and latches then, or at the
+    // loss deadline if that comes first, never earlier. A hold must be seen: still armed 1 s after the last gap.
     {
         reset(); unlockedFrame(Wire,1);
         for(fake_ms=300;fake_ms<400;++fake_ms)loop();
         CHECK(!observation.valid && observation.error==n36::Reason::NeedMotion);
         M5.BtnB.pressed=true; loop();
-        unsigned pwm_ms=0;
-        for(fake_ms=401;fake_ms<20000;++fake_ms){ loop(); if(fake_pwm) ++pwm_ms; }
+        const uint32_t armed_at=fake_ms;
+        unsigned pwm_ms=0; uint32_t last_off=0, latched=0, last_unheld=0; bool was=false;
+        for(fake_ms=401;fake_ms<20000;++fake_ms){
+            loop(); if(fake_pwm) ++pwm_ms;
+            if(was && !tracker.motorOn()) last_off=fake_ms;
+            was=tracker.motorOn();
+            if(!latched && !tracker.armed()) latched=fake_ms;
+            if(!latched && (tracker.motorOn() || tracker.reason()!=n36::Reason::NeedMotion || !tracker.holding())) last_unheld=fake_ms;
+        }
         const unsigned cap=N36_RESOLVE_TOTAL?N36_RESOLVE_TOTAL:N36_RESOLVE_PULSES, per_loss=N36_RESOLVE_PULSES<cap?N36_RESOLVE_PULSES:cap;
+        const uint32_t deadline=armed_at+uint32_t(N36_RESOLVE_PULSES)*(uint32_t(N36_RESOLVE_PULSE_MS)+800)+uint32_t(N36_HOLD_MS);
+        const uint32_t hold_end=last_off+800+uint32_t(N36_HOLD_MS), expected=hold_end<deadline?hold_end:deadline;
         CHECK(Wire.command_count==0 && !scan_starter.active() && fake_pwm==0);
         CHECK(!tracker.armed() && tracker.reason()==n36::Reason::NeedMotion && tracker.resolvePulsesThisArm()==per_loss);
+        CHECK(last_unheld<last_off+800 && latched+1>=expected && latched<=deadline+1); // from the last gap on: held, motor off, NEED MOTION; latched on time
+        CHECK(latched>=last_off+800+1000);                            // held: still armed 1 s after the last pulse's gap
         if(motor_enabled) CHECK(pwm_ms+per_loss>=per_loss*unsigned(N36_RESOLVE_PULSE_MS) && pwm_ms<=per_loss*(unsigned(N36_RESOLVE_PULSE_MS)+1)); // 1 ms loop granularity per pulse
         else CHECK(pwm_ms==0);
     }

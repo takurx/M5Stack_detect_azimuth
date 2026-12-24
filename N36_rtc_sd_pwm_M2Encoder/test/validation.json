@@ -10,28 +10,28 @@
   },
   "sketch": [
     {
-      "sketch_checks": 29756,
+      "sketch_checks": 29758,
       "motor_enabled_in_stub": false,
       "scan_profile_in_build": false,
       "max_pulse_ms": 0,
       "esp32_emulated": false
     },
     {
-      "sketch_checks": 29756,
+      "sketch_checks": 29758,
       "motor_enabled_in_stub": true,
       "scan_profile_in_build": false,
       "max_pulse_ms": 200,
       "esp32_emulated": false
     },
     {
-      "sketch_checks": 29757,
+      "sketch_checks": 29759,
       "motor_enabled_in_stub": false,
       "scan_profile_in_build": true,
       "max_pulse_ms": 0,
       "esp32_emulated": false
     },
     {
-      "sketch_checks": 29756,
+      "sketch_checks": 29758,
       "motor_enabled_in_stub": true,
       "scan_profile_in_build": false,
       "max_pulse_ms": 200,
@@ -70,6 +70,12 @@
     "too_fast_ignored",
     "probation_withholds_valid_angle"
   ],
+  "sketch_build_variants_rejected": [
+    "N36_HOLD_MS=0 motor=0: latched>=last_off+800+1000",
+    "N36_HOLD_MS=0 motor=1: latched>=last_off+800+1000",
+    "N36_HOLD_MS=1 motor=0: latched>=last_off+800+1000",
+    "N36_HOLD_MS=1 motor=1: latched>=last_off+800+1000"
+  ],
   "hardware_tested": false,
   "sensor_firmware_emulated": false,
   "host_compiler": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
@@ -81,8 +87,8 @@
     "include/Tracking.h": "97d7095f689a4b5f2f199a3c07e543711835a317b24a3d01fa31520539103002",
     "platformio.ini": "6abd5e76c0ff6835743ad54b224c422f54bbd7476181d4432d18d4a73241e94d",
     "src/main.cpp": "b485b5190091d93f0fa82ed2bcbebb1efcd4a3b90208b6e7945718023467ea3a",
-    "test/run_world.py": "2df1358755370fc3284f1d8e05d17e28e247933640d9879a5764f2ab323b7c66",
-    "test/sketch_world.cpp": "1bed17bfd3da264242ebed990619d54c01b2cb11f71fb8a2876adb81370fc711",
+    "test/run_world.py": "c78f29e11bcd3ee3c0327cb9ef70fbedbebccc04cb01bcee17f4a7e434686f39",
+    "test/sketch_world.cpp": "657928ac24364c9f33ee9fbad9f9d9c8c3827e36dbbacde69d6fe5f498bfed44",
     "test/stubs/Adafruit_BNO055.h": "8e3ed1e1a03dcb469d91c59e1db45211b3c48550a14433227538fe2d85795153",
     "test/stubs/Arduino.h": "e5b807dd0a42c9df8c708dac6bacf6ecfa24987c16943c01a5a6e5befa71e51a",
     "test/stubs/M5Stack.h": "0de6bbcd7a6dc17489360cff4588d6fe3cf14cecd8689896e6b47e11f7993949",

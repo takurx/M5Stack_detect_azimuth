@@ -20,7 +20,7 @@ library = args.library.resolve()
 assert subprocess.check_output(["git", "-C", str(library), "rev-parse", "HEAD"], text=True).strip() == PIN
 assert not subprocess.check_output(["git", "-C", str(library), "status", "--porcelain"], text=True).strip()
 
-def compile_run(include, output, sanitize=False, sketch=False, motor=False, scan=False, hold=False):
+def compile_run(include, output, sanitize=False, sketch=False, motor=False, scan=False, hold=False, extra=()):
     command = ["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-O1",
                "-I" + str(include), "-I" + str(ROOT / "test/stubs"), "-I" + str(library / "src"),
                str(ROOT / ("test/sketch_world.cpp" if sketch else "test/world_model.cpp")),
@@ -32,6 +32,7 @@ def compile_run(include, output, sanitize=False, sketch=False, motor=False, scan
         command += ["-DN36_SCAN_PERIOD_US=50000", "-DN36_SCAN_SETTLE_US=2000", "-DN36_SCAN_BLANK_US=500", "-DN36_SCAN_STABLE_READS=3"]
     if hold:
         command += ["-DN36_HOLD_MS=5000", "-DN36_RESOLVE_PULSES=3", "-DN36_RESOLVE_TOTAL=9", "-DN36_RESOLVE_PULSE_MS=80", "-DN36_WAIT_DEG=6.0f"]
+    command += list(extra)
     if sanitize:
         command += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
     compiled = subprocess.run(command, capture_output=True, text=True)
@@ -87,6 +88,14 @@ with tempfile.TemporaryDirectory(prefix="n36-world-") as directory:
         if sketch.returncode:
             raise RuntimeError(sketch.stderr + sketch.stdout)
         sketch_results.append(json.loads(sketch.stdout))
+    # Build variants that must fail: without a real hold (N36_HOLD_MS 0 or 1) the sketch's state-1 case sees no hold.
+    no_hold_variants = []
+    for hold_ms in ("0", "1"):
+        for motor in (False, True):
+            variant = compile_run(ROOT / "include", temporary / ("sketch-hold%s-%d" % (hold_ms, motor)), sketch=True,
+                                  motor=motor, extra=["-DN36_HOLD_MS=" + hold_ms])
+            assert variant.returncode != 0 and "FAIL sketch line" in variant.stderr and "latched" in variant.stderr, (hold_ms, motor, variant.stdout, variant.stderr)
+            no_hold_variants.append("N36_HOLD_MS=%s motor=%d: %s" % (hold_ms, motor, variant.stderr.strip().split(": ", 1)[1]))
     for name, (filename, old, new) in mutants.items():
         include = temporary / name
         include.mkdir()
@@ -100,6 +109,7 @@ with tempfile.TemporaryDirectory(prefix="n36-world-") as directory:
         assert result.returncode != 0 and "FAIL line" in result.stderr, (name, result.stdout, result.stderr)
     report = {"result": "PASS", "library_commit": PIN, "world": metrics, "sketch": sketch_results,
               "sanitizers": "address,undefined", "runtime_mutants_rejected": list(mutants),
+              "sketch_build_variants_rejected": no_hold_variants,
               "hardware_tested": False, "sensor_firmware_emulated": False,
               "host_compiler": subprocess.check_output(["c++", "--version"], text=True).splitlines()[0],
               "source_sha256": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()

@@ -214,7 +214,10 @@ start angle is unknown; it also drops a measurement still pending from the
 tracking pulse before it.
 
 The world-model and sketch tests cover hold, both budgets and the first angle
-by blind pulses, and reject eleven mutants of them. The sensor model is a status
+by blind pulses. They reject the 13 mutants of them in `test/run_world.py` (the
+names starting with `resolve_`, `hold_`, `loss_` and `blind_`), and four sketch
+builds with `N36_HOLD_MS` 0 or 1, motor off and on, must fail: there the tracker
+latches without a hold. The sensor model is a status
 flag that clears after a set travel; it is not the sensor firmware, and nothing
 here was run on hardware.
 
