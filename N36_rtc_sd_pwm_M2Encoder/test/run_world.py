@@ -52,6 +52,8 @@ mutants = {
     "resolve_ignores_sensor_fault": ("Tracking.h", "!observation_.degraded &&", ""),
     "scan_receipt_result_ignored": ("ScanControl.h", "r.command_result == m2enc::M2_OK", "true"),
     "scan_retries_forever": ("ScanControl.h", "!retried_ && e.retry()", "e.retry()"),
+    "scanning_read_as_stopped": ("EncoderInput.h", "r.state == m2enc::M2_STOPPED", "r.state != 2"),
+    "too_fast_ignored": ("EncoderInput.h", "if (r.core_status & m2enc::TooFast)", "if (false)"),
 }
 with tempfile.TemporaryDirectory(prefix="n36-world-") as directory:
     temporary = Path(directory)

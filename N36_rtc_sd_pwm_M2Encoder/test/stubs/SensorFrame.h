@@ -28,3 +28,11 @@ inline void sensorFrame(TwoWire& bus,float angle) {
     m2enc::em_p32(bus.position.data()+18,150000);
     diagnosticFrame(bus,0x01,0); qualityFrame(bus,0,0);
 }
+// A running sensor without a lock, as the board builds the frame (encoder_device.c ed_status): state 0 (waiting for
+// fresh reads) or 1 (reacquiring), valid bit clear, cell 0xffff, no remaining time, Absolute cleared and NeedMotion
+// set; TooFast keeps state 1. The position frame is invalid as well.
+inline void unlockedFrame(TwoWire& bus,uint8_t state,uint8_t extra_flags=0) {
+    bus.status[6]=state; bus.status[7]=uint8_t((bus.status[7]&~m2enc::Absolute)|m2enc::NeedMotion|extra_flags);
+    bus.status[25]&=uint8_t(~1u); m2enc::em_p16(bus.status.data()+8,0xffff); m2enc::em_p32(bus.status.data()+26,0);
+    bus.position[2]&=uint8_t(~1u); m2enc::em_p16(bus.position.data()+4,0xffff); m2enc::em_p32(bus.position.data()+18,0);
+}

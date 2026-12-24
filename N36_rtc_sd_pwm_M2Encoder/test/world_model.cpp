@@ -41,6 +41,22 @@ static void adapter_tests() {
     registers(bus,120); bus.status[7]|=m2enc::ConfigurationError; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::SensorConfig);
     registers(bus,120); bus.status[6]=3; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NotScanning);
     registers(bus,120); bus.status[25]&=~2; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NotScanning);
+    // A running sensor without a lock, as the board reports it: state 0 or 1, never NOT SCANNING.
+    for(uint8_t state : {uint8_t(0),uint8_t(1)}) {
+        registers(bus,120); unlockedFrame(bus,state); o=n36::readEncoder(encoder,0,0);
+        CHECK(!o.valid && o.error==n36::Reason::NeedMotion && !o.degraded);
+    }
+    // TooFast arrives with state 1 and NeedMotion; it is named, also while the wiring check is open.
+    registers(bus,120); unlockedFrame(bus,1,m2enc::TooFast); CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::TooFast);
+    registers(bus,120); unlockedFrame(bus,1,m2enc::TooFast|m2enc::Probation); CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::TooFast);
+    // Probation without an angle: the board asks for travel (NeedMotion), which is what withholds the angle.
+    registers(bus,120); unlockedFrame(bus,1,m2enc::Probation); CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NeedMotion);
+    // A running state without a lock and without a reason flag is not absolute; an unknown state is never NOT SCANNING.
+    for(uint8_t state : {uint8_t(1),uint8_t(4)}) {
+        registers(bus,120); unlockedFrame(bus,state); bus.status[7]&=uint8_t(~m2enc::NeedMotion);
+        CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NotAbsolute);
+    }
+    registers(bus,120); unlockedFrame(bus,3); CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NotScanning);
     registers(bus,120); bus.nack=true; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::BusError);
     for(uint16_t cell : {uint16_t(1800),uint16_t(65535)}) {
         registers(bus,120); m2enc::em_p16(bus.status.data()+8,cell);
@@ -227,7 +243,8 @@ static void world_tests() {
         for (uint32_t ms = 0; ms <= 60000; ++ms) {
             fake_ms = ms; plant.step(tracking.motorOn()); lock.observe(plant.velocity, 1);
             auto target = sun(float(121 + .003 * ms / 1000.0));
-            if (ms % 50 == 0) { registers(bus, plant.angle); if (!lock.locked) bus.status[7] |= fabs(plant.velocity) > lock.ceiling ? m2enc::TooFast | m2enc::NeedMotion : m2enc::NeedMotion; tracking.observe(n36::readEncoder(enc, ms, 0)); }
+            // Lost lock as the board reports it: state 1, no angle, NeedMotion, and TooFast while outrun.
+            if (ms % 50 == 0) { registers(bus, plant.angle); if (!lock.locked) unlockedFrame(bus, 1, fabs(plant.velocity) > lock.ceiling ? m2enc::TooFast : 0); tracking.observe(n36::readEncoder(enc, ms, 0)); }
             tracking.tick(ms, target);
             if (tracking.motorOn() && !was_on) ++pulses; was_on = tracking.motorOn();
             CHECK(tracking.pulseLengthMs() <= 200);

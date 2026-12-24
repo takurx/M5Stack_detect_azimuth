@@ -14,11 +14,15 @@ inline Observation readEncoder(m2enc::M2Encoder& encoder, uint32_t started_ms, f
     if (result != m2enc::Ok) return o;
     // Name the sensor's own state before treating the sample as merely non-absolute.
     o.degraded = (r.core_status & (m2enc::Degraded | m2enc::BitFault)) != 0;
-    if (!r.configured || r.state != 2) { o.error = Reason::NotScanning; return o; }
+    // Only a stopped or unconfigured sensor is NOT SCANNING. A running sensor without a lock reports
+    // state 0 (waiting for fresh reads) or 1 (reacquiring); its flags say why there is no angle.
+    if (!r.configured || r.state == m2enc::M2_STOPPED) { o.error = Reason::NotScanning; return o; }
     if (r.core_status & m2enc::ConfigurationError) { o.error = Reason::SensorConfig; return o; }
-    if (r.core_status & m2enc::Probation) { o.error = Reason::Probation; return o; }
+    // TooFast comes with state 1 (the sensor drops its lock), so it is checked before the state.
     if (r.core_status & m2enc::TooFast) { o.error = Reason::TooFast; return o; } // an edge outran the scan window
     if (r.core_status & m2enc::NeedMotion) { o.error = Reason::NeedMotion; return o; }
+    if (r.state != 2) { o.error = Reason::NotAbsolute; return o; } // running, no lock, no reason given
+    if (r.core_status & m2enc::Probation) { o.error = Reason::Probation; return o; }
     m2enc::Position p;
     if (!r.usable(micros()) || encoder.readPosition(p) != m2enc::Ok) return o;
     const uint32_t now_us = micros();

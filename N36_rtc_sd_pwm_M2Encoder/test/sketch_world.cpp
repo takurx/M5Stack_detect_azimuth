@@ -71,6 +71,19 @@ int main() {
 #else
     CHECK(Wire.command_count==0 && !tracker.armed() && fake_pwm==0 && scan_starter.state()==n36::ScanStarter::Idle);
 #endif
+    // A running sensor without a lock (state 1): B never re-configures it; with or without a profile no command is sent.
+    reset(); unlockedFrame(Wire,1);
+    for(fake_ms=300;fake_ms<400;++fake_ms)loop();
+    CHECK(!observation.valid && observation.error==n36::Reason::NeedMotion);
+    M5.BtnB.pressed=true; loop();
+    for(fake_ms=401;fake_ms<1000;++fake_ms)loop();
+    CHECK(Wire.command_count==0 && !scan_starter.active() && fake_pwm==0 && tracker.reason()==n36::Reason::NeedMotion);
+    // TooFast (state 1) reaches the controller and the flight log.
+    reset(); unlockedFrame(Wire,1,m2enc::TooFast);
+    for(fake_ms=300;fake_ms<400;++fake_ms)loop();
+    M5.BtnB.pressed=true; for(fake_ms=400;fake_ms<600;++fake_ms)loop();
+    CHECK(observation.error==n36::Reason::TooFast && tracker.reason()==n36::Reason::TooFast && Wire.command_count==0);
+    CHECK(fake_log.find(",TOO FAST,")!=std::string::npos);
     printf("{\"sketch_checks\":%u,\"motor_enabled_in_stub\":%s,\"scan_profile_in_build\":%s,\"max_pulse_ms\":%u,\"esp32_emulated\":false}\n",
            checks,motor_enabled?"true":"false",N36_SCAN_PERIOD_US>0?"true":"false",maximum);
     return 0;

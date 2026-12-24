@@ -116,10 +116,14 @@ output stays off and a later explicit arm is required.
 
 The adapter names the sensor's own states instead of folding them into a bus
 error: NOT SCANNING (stopped or unconfigured), SENSOR CONFIG, PROBATION,
-NEED MOTION, TOO FAST and SENSOR RESTART. TOO FAST is core flag 0x80
+NEED MOTION, TOO FAST and SENSOR RESTART. Only acquisition state 3 (stopped) or
+an unconfigured sensor is NOT SCANNING. A running sensor without a lock reports
+state 0 (waiting for fresh reads) or 1 (reacquiring) together with NeedMotion,
+and N36 reads it as NEED MOTION (NO ABSOLUTE if no flag says why), so B arms
+instead of re-configuring a running scan. TOO FAST is core flag 0x80
 (`m2enc::TooFast`, M2Encoder 0.2.1): the sensor's edges outran its scan window,
 the angle is withheld, and the controller ends any pulse at once and waits out
-the gap.
+the gap. The sensor sends it with state 1, so it is checked before the state.
 Without that flag (older sensor firmware) a shaft that outruns the scan reads
 as a frozen but valid angle, which the no-motion latch would report as a jam. A detected restart re-attaches with
 `begin()` on the next read; nothing is re-armed. A NEED MOTION reading with no
@@ -224,7 +228,8 @@ disagrees with the encoder to check that it cannot override the feedback.
 
 The suite covers six speed/inertia combinations (0.4/0.8/1.2 deg/s and
 20/80 ms, initial 0.1 degree backlash), four fast-shaft cases (10 and 40 deg/s
-with an assumed 5 deg/s sensor lock ceiling, reporting TOO FAST while outrun;
+with an assumed 5 deg/s sensor lock ceiling; a lost lock is sent as the sensor
+firmware builds the frame, state 1 without an angle, with TOO FAST while outrun;
 "re-lock at rest" is an optimistic bound the product firmware does not
 implement, it needs two corroborating transitions of slow motion, so the
 firmware-like case is the one without re-lock, where the default policy halts
@@ -232,7 +237,7 @@ on NEED MOTION after bounded motion), NACK/short-read
 recovery and jam/frozen register cases; unit cases add north wrap, stale data, night, STOP, no rearm,
 bad firmware/status/range, CRC corruption, origin adjustment, device TTL and
 expiry during the second read, and sun-table boundaries. ASan/UBSan check host runs.
-Fifteen separately compiled gate-removal mutants must fail at runtime, not merely
+Seventeen separately compiled gate-removal mutants must fail at runtime, not merely
 fail compilation. `test/validation.json` records the observed result and source
 hashes. Model error/PWM timings are not hardware specifications, all-input
 proof, ESP32 instruction timing or sensor-firmware emulation.
