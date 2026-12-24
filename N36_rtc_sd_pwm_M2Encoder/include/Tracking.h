@@ -44,7 +44,8 @@ struct Policy {
     uint8_t resolve_pulses = 0; uint32_t resolve_pulse_ms = 100;
     // Hold instead of halt. A reading the sensor withholds by itself and without a sensor fault (NEED MOTION,
     // NO ABSOLUTE, TOO FAST) keeps the tracker armed with the motor off for up to hold_ms, and tracking resumes
-    // on the next valid angle. The hold counts from the end of the loss's blind resolve pulses (and their gap). 0 latches every stop until B, as N36 did before.
+    // on the next valid angle. The hold counts from the end of the loss's blind resolve pulses (and their gap), and the
+    // loss latches no later than resolve_pulses x (resolve_pulse_ms + gap_ms) + hold_ms after it began. 0 latches every stop until B, as N36 did before.
     // Bus errors, sensor faults, restarts, probation, configuration, stall, alignment and night still halt.
     uint32_t hold_ms = 5000;
     // With hold_ms > 0 the resolve budget above is per loss of the angle: it refills on a valid reading.
@@ -60,6 +61,10 @@ class Tracking {
     uint8_t resolves_ = 0;
     uint16_t resolve_sum_ = 0;
     bool holding_ = false; uint32_t held_since_ = 0;
+    // One loss of the angle (while armed): it starts on the first tick without a valid angle and ends on a valid one.
+    // With hold, it latches no later than loss start + lossSpan(), however its errors alternate.
+    bool in_loss_ = false; uint32_t loss_since_ = 0;
+    uint32_t lossSpan() const { return uint32_t(policy_.resolve_pulses) * (policy_.resolve_pulse_ms + policy_.gap_ms) + policy_.hold_ms; }
     bool blind_ = false; // the pulse now on is a blind resolve pulse; it counts against the budget however it ends
     uint16_t resolveCap() const { return policy_.resolve_total ? policy_.resolve_total : policy_.resolve_pulses; }
     uint32_t pulse_at_ = 0, stopped_at_ = 0, last_tick_ = 0, on_ms_ = 0, pulse_len_ = 0;
@@ -82,7 +87,7 @@ public:
     void arm(uint32_t now) {
         if (armed_) return; // Repeated B presses must not extend PWM or clear the stall budget.
         // The next tick must validate every input before producing output.
-        armed_ = true; on_ = false; gap_ = false; on_ms_ = 0; resolves_ = 0; resolve_sum_ = 0; holding_ = false; blind_ = false; measure_pending_ = false;
+        armed_ = true; on_ = false; gap_ = false; on_ms_ = 0; resolves_ = 0; resolve_sum_ = 0; holding_ = false; blind_ = false; in_loss_ = false; measure_pending_ = false;
         pulse_len_ = policy_.adaptive ? policy_.min_pulse_ms : policy_.pulse_ms;
         anchor_ = NAN; last_tick_ = now; reason_ = Reason::Disarmed;
     }
@@ -92,6 +97,9 @@ public:
         if (!armed_) { on_ = false; return; }
         bool settling = !on_ && gap_ && now - stopped_at_ < policy_.gap_ms; // motor off, the last pulse's motion not yet settled
         if (!observed_ || !observation_.valid) {
+            if (!in_loss_) { in_loss_ = true; loss_since_ = now; }
+            // The loss deadline: fixed when the loss starts, not moved by TOO FAST / NO ABSOLUTE / NEED MOTION alternation.
+            if (policy_.hold_ms && now - loss_since_ >= lossSpan()) { halt(observation_.error, now); return; }
             // Bounded blind resolve: only NEED MOTION, only without a sensor fault, only within budget.
             if (observed_ && observation_.error == Reason::NeedMotion && !observation_.degraded &&
                 resolves_ < policy_.resolve_pulses && resolve_sum_ < resolveCap()) {
@@ -122,7 +130,7 @@ public:
             }
             halt(observation_.error, now); return;
         }
-        holding_ = false;
+        holding_ = false; in_loss_ = false;
         if (blind_) { blind_ = false; ++resolves_; ++resolve_sum_; } // the angle appeared during a blind pulse: it is spent
         if (policy_.hold_ms) resolves_ = 0; // a valid angle ends the loss: the next one gets its own resolve budget
         if (now - observation_.at_ms >= policy_.sample_ttl_ms) { halt(Reason::Stale, now); return; }

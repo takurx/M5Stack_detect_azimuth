@@ -5,7 +5,7 @@
     "world_scenarios": 17,
     "max_tracking_error_deg": 0.380005,
     "max_pulse_ms": 200,
-    "checks": 2430199,
+    "checks": 2430206,
     "physical_proven": false
   },
   "sketch": [
@@ -60,6 +60,7 @@
     "hold_covers_every_error",
     "hold_off_by_default",
     "hold_spent_before_resolve",
+    "loss_deadline_removed",
     "resolve_cut_pulse_uncounted",
     "scan_receipt_result_ignored",
     "scan_retries_forever",
@@ -75,10 +76,10 @@
     "include/FlightLog.h": "57626b9733a8a4c58667c42186c1a39ebc217cea2716fcb508dd617832cac0f8",
     "include/ScanControl.h": "39385fd99e19a1be5f6c4a9b337c5630c5971d07931c3db19ab2d569cda5d991",
     "include/SunTable.h": "fc575d2ff50bf439c4a695babb8a51197a85004ce318d6d0e8418986f4ce97f8",
-    "include/Tracking.h": "ce89616e7345d7f9736646d262a0c7c87ed40ef04c0a05175e407f61bd96ce5b",
+    "include/Tracking.h": "7bbf2acfc2ef72a5196b33d4cfeea18c5b2044f760d1bcd99a6ae35be4e6865a",
     "platformio.ini": "6abd5e76c0ff6835743ad54b224c422f54bbd7476181d4432d18d4a73241e94d",
-    "src/main.cpp": "297fae4dc15576bdefae4711863cca787614510bb1a79b6930bc81062a21dff0",
-    "test/run_world.py": "6f7aa3637a6de6cab5fc8275c31a5401c134bf9093178270dec99385e21349a8",
+    "src/main.cpp": "b485b5190091d93f0fa82ed2bcbebb1efcd4a3b90208b6e7945718023467ea3a",
+    "test/run_world.py": "e7a2356c456f4774e3e56f65dc9e5077b7a024e74c94b147188cfef02d3efd72",
     "test/sketch_world.cpp": "1bed17bfd3da264242ebed990619d54c01b2cb11f71fb8a2876adb81370fc711",
     "test/stubs/Adafruit_BNO055.h": "8e3ed1e1a03dcb469d91c59e1db45211b3c48550a14433227538fe2d85795153",
     "test/stubs/Arduino.h": "e5b807dd0a42c9df8c708dac6bacf6ecfa24987c16943c01a5a6e5befa71e51a",
@@ -88,6 +89,6 @@
     "test/stubs/Wire.h": "a984b2479ca0829fddf87930539317185329a452acc226c2fbcc031876b74a04",
     "test/stubs/esp_system.h": "5878b2c3e5cc20258320c8aab4c290c27c1825d2005c3f8c2567656f046764d7",
     "test/stubs/esp_task_wdt.h": "e658b0cef967ee094c5535f513d7df0fd5f4f11a688c2b8aee2ff6fbd061dfaf",
-    "test/world_model.cpp": "54fa951343a87f37ad3d81aa7223dfc4e80c971f68a4b6df58bd401e98f3ab2f"
+    "test/world_model.cpp": "006ff2afd89edd7f35dac3234f1a36af57f075e24c156faa4b564df8913d61ae"
   }
 }

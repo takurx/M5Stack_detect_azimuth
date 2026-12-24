@@ -209,19 +209,44 @@ static void hold_tests() {
         }
         CHECK(started == 2 && k.resolvePulsesUsed() == 2 && k.resolvePulsesThisArm() == 2 && k.armed() && k.holding());
     }
-    // A loss that starts with TOO FAST and then needs motion: the hold timer starts when the blind pulses end, so the loss
-    // gets the full hold after its pulses instead of a hold the TOO FAST phase has already used up.
+    // A loss that starts with a short TOO FAST and then needs motion: the hold counts from the end of the blind pulses,
+    // so the loss gets the full hold after its last pulse, and it still latches by the loss deadline.
     {
         n36::Policy c = h; c.resolve_pulses = 2; c.resolve_total = 5; // hold_ms stays at the default
+        const uint32_t deadline = 2 * (c.resolve_pulse_ms + c.gap_ms) + c.hold_ms;
         n36::Tracking k(c); k.arm(0); uint32_t last_off = 0, latched = 0; bool was = false;
         for (uint32_t m = 0; m < 20000 && !latched; ++m) {
-            n36::Observation o = m < 3000 ? fast : need; o.at_ms = m; k.observe(o); k.tick(m, sun(121));
+            n36::Observation o = m < 250 ? fast : need; o.at_ms = m; k.observe(o); k.tick(m, sun(121));
             if (was && !k.motorOn()) last_off = m;
             was = k.motorOn();
             if (!k.armed()) latched = m;
         }
-        CHECK(k.resolvePulsesThisArm() == 2 && last_off > 3000 && latched && k.reason() == n36::Reason::NeedMotion);
-        CHECK(latched - last_off >= c.hold_ms); // the full hold after the last blind pulse
+        CHECK(k.resolvePulsesThisArm() == 2 && last_off > 250 && latched && k.reason() == n36::Reason::NeedMotion);
+        CHECK(latched - last_off >= c.hold_ms && latched <= deadline); // full hold after the last pulse, within the deadline
+    }
+    // One loss latches by a deadline fixed when it starts: resolve_pulses x (resolve_pulse_ms + gap_ms) + hold_ms, 14 s with
+    // the sketch defaults, however TOO FAST / NO ABSOLUTE / NEED MOTION alternate between the blind pulses.
+    {
+        n36::Policy c = h; c.resolve_pulses = 10; c.resolve_total = 30; c.resolve_pulse_ms = 100;
+        const uint32_t deadline = 10 * (100 + c.gap_ms) + c.hold_ms;
+        CHECK(deadline == 14000);
+        for (int pattern = 0; pattern < 4; ++pattern) {
+            n36::Tracking k(c); k.arm(0); uint32_t latched = 0;
+            for (uint32_t m = 0; m < 120000 && !latched; ++m) {
+                n36::Observation o = need;
+                if (pattern == 1) o = (m % 5000 < 4900) ? fast : need;                       // long TOO FAST, short NEED MOTION
+                if (pattern == 2) o.error = ((m / 900) % 2) ? n36::Reason::NotAbsolute : n36::Reason::NeedMotion;
+                if (pattern == 3) o = ((m / 1800) % 2) ? fast : need;
+                o.at_ms = m; if (m % 50 == 0) k.observe(o); k.tick(m, sun(121));
+                if (!k.armed()) latched = m;
+            }
+            CHECK(latched && latched <= deadline);
+            if (pattern == 0) CHECK(latched == deadline && k.resolvePulsesThisArm() == 10); // back to back: pulses, gap, full hold
+        }
+        // A loss with no blind pulses (TOO FAST throughout) is held for hold_ms only: the deadline is an upper bound, not the hold.
+        n36::Tracking f(c); f.arm(0); uint32_t latched = 0;
+        for (uint32_t m = 0; m < 20000 && !latched; ++m) { n36::Observation o = fast; o.at_ms = m; f.observe(o); f.tick(m, sun(121)); if (!f.armed()) latched = m; }
+        CHECK(latched == c.hold_ms && f.resolvePulsesThisArm() == 0);
     }
     // Without hold the budget stays per arm, and resolve_total changes nothing below it.
     n36::Policy q = latched(); q.resolve_pulses = 2; q.resolve_total = 5;

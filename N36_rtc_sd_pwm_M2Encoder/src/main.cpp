@@ -54,7 +54,8 @@ static_assert(N36_SCAN_PERIOD_US == 0 ||
 #ifndef N36_RESOLVE_PULSES
 #define N36_RESOLVE_PULSES 10
 #endif
-// Hold instead of halt: 5 s by default, counted after the loss's blind pulses; 0 latches every stop until B, as before.
+// Hold instead of halt: 5 s by default, counted after the loss's blind pulses; a loss latches by
+// N36_RESOLVE_PULSES x (N36_RESOLVE_PULSE_MS + 800 ms gap) + N36_HOLD_MS. 0 latches every stop until B, as before.
 // See README, "Hold and resolve budget".
 #ifndef N36_HOLD_MS
 #define N36_HOLD_MS 5000

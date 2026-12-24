@@ -174,16 +174,17 @@ away.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `N36_HOLD_MS` | 5000 | While the angle is withheld and the sensor reports no fault, stay armed with the motor off for this long after the loss's blind pulses end; a valid angle resumes tracking without B. After it the stop latches. 0 latches at once, as before |
+| `N36_HOLD_MS` | 5000 | While the angle is withheld and the sensor reports no fault, stay armed with the motor off for this long after the loss's blind pulses end, but never past the loss deadline below; a valid angle resumes tracking without B. After it the stop latches. 0 latches at once, as before |
 | `N36_RESOLVE_PULSES` | 10 | Blind forward pulses per loss of the angle while the sensor reports NEED MOTION and no fault. 0 means the shaft never moves without a valid angle, as before |
 | `N36_RESOLVE_TOTAL` | 30 | The most blind pulses one press of B may ever give |
 | `N36_RESOLVE_PULSE_MS` | 100 | Length of one blind pulse, 1 to 200 ms |
 | `N36_WAIT_DEG` | 2.0 | Overshoot ahead of the sun that is waited out instead of stopping with ALIGN MANUALLY, 0 to 30 degrees |
 
-With blind resolve pulses on, the hold starts only after the loss's last pulse and its
-800 ms gap, so a loss can stay armed for up to `N36_RESOLVE_PULSES` x
-(`N36_RESOLVE_PULSE_MS` + 800 ms) + `N36_HOLD_MS` before the stop latches: about 14 s
-with the defaults (10 x 900 ms + 5000 ms). With `N36_RESOLVE_PULSES=0` it is `N36_HOLD_MS`.
+A loss of the angle latches no later than `N36_RESOLVE_PULSES` x (`N36_RESOLVE_PULSE_MS`
++ 800 ms gap) + `N36_HOLD_MS` after it began, however NEED MOTION, NO ABSOLUTE and TOO FAST
+alternate: 14.0 s with the defaults (10 x (100 + 800) ms + 5000 ms), and `N36_HOLD_MS` with
+`N36_RESOLVE_PULSES=0`. When the blind pulses run back to back the hold after the last pulse
+and its gap is the full `N36_HOLD_MS`; when other readings delay the pulses, the deadline wins.
 
 To get exactly the earlier behaviour, build with
 `-D N36_HOLD_MS=0 -D N36_RESOLVE_PULSES=0`.
@@ -210,7 +211,7 @@ scan) is stopped at once and still counts against both budgets, so a shaft too
 fast for the scan gets at most `N36_RESOLVE_PULSES` short blind pulses per loss.
 
 The world-model and sketch tests cover hold, both budgets and the first angle
-by blind pulses, and reject eight mutants of them. The sensor model is a status
+by blind pulses, and reject nine mutants of them. The sensor model is a status
 flag that clears after a set travel; it is not the sensor firmware, and nothing
 here was run on hardware.
 
@@ -305,7 +306,7 @@ on NEED MOTION after bounded motion and the 5 s hold), NACK/short-read
 recovery and jam/frozen register cases; unit cases add north wrap, stale data, night, STOP, no rearm,
 bad firmware/status/range, CRC corruption, origin adjustment, device TTL and
 expiry during the second read, and sun-table boundaries. ASan/UBSan check host runs.
-Twenty-six separately compiled gate-removal mutants must fail at runtime, not merely
+Twenty-seven separately compiled gate-removal mutants must fail at runtime, not merely
 fail compilation. `test/validation.json` records the observed result and source
 hashes. Model error/PWM timings are not hardware specifications, all-input
 proof, ESP32 instruction timing or sensor-firmware emulation.
