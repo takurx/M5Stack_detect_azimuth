@@ -60,6 +60,7 @@ class Tracking {
     uint8_t resolves_ = 0;
     uint16_t resolve_sum_ = 0;
     bool holding_ = false; uint32_t held_since_ = 0;
+    bool blind_ = false; // the pulse now on is a blind resolve pulse; it counts against the budget however it ends
     uint16_t resolveCap() const { return policy_.resolve_total ? policy_.resolve_total : policy_.resolve_pulses; }
     uint32_t pulse_at_ = 0, stopped_at_ = 0, last_tick_ = 0, on_ms_ = 0, pulse_len_ = 0;
     bool measure_pending_ = false;
@@ -72,7 +73,7 @@ class Tracking {
     Reason reason_ = Reason::Disarmed;
     void halt(Reason r, uint32_t now) {
         if (on_) stopped_at_ = now;
-        on_ = false; armed_ = false; reason_ = r;
+        on_ = false; blind_ = false; armed_ = false; reason_ = r;
     }
 public:
     explicit Tracking(Policy policy = Policy()) : policy_(policy) {}
@@ -81,7 +82,7 @@ public:
     void arm(uint32_t now) {
         if (armed_) return; // Repeated B presses must not extend PWM or clear the stall budget.
         // The next tick must validate every input before producing output.
-        armed_ = true; on_ = false; gap_ = false; on_ms_ = 0; resolves_ = 0; resolve_sum_ = 0; holding_ = false; measure_pending_ = false;
+        armed_ = true; on_ = false; gap_ = false; on_ms_ = 0; resolves_ = 0; resolve_sum_ = 0; holding_ = false; blind_ = false; measure_pending_ = false;
         pulse_len_ = policy_.adaptive ? policy_.min_pulse_ms : policy_.pulse_ms;
         anchor_ = NAN; last_tick_ = now; reason_ = Reason::Disarmed;
     }
@@ -94,17 +95,24 @@ public:
             // Bounded blind resolve: only NEED MOTION, only without a sensor fault, only within budget.
             if (observed_ && observation_.error == Reason::NeedMotion && !observation_.degraded &&
                 resolves_ < policy_.resolve_pulses && resolve_sum_ < resolveCap()) {
-                if (on_ && now - pulse_at_ >= policy_.resolve_pulse_ms) { on_ = false; stopped_at_ = now; gap_ = true; ++resolves_; ++resolve_sum_; }
+                if (on_ && now - pulse_at_ >= policy_.resolve_pulse_ms) { on_ = false; blind_ = false; stopped_at_ = now; gap_ = true; ++resolves_; ++resolve_sum_; }
                 else if (!on_) {
                     if (gap_ && now - stopped_at_ < policy_.gap_ms) { reason_ = Reason::Cooldown; return; }
-                    on_ = true; pulse_at_ = now;
+                    on_ = true; blind_ = true; pulse_at_ = now;
                 }
                 reason_ = Reason::NeedMotion; return;
             }
             // While coasting after a pulse the sensor may lose lock (NEED MOTION) or hand back a non-absolute sample;
             // that is expected until the gap has elapsed, so keep waiting instead of halting.
             bool motion_only = observed_ && (observation_.error == Reason::NeedMotion || observation_.error == Reason::NotAbsolute || observation_.error == Reason::TooFast);
-            if (motion_only && on_) { on_ = false; stopped_at_ = now; gap_ = true; measure_pending_ = true; reason_ = Reason::Cooldown; return; } // lock lost mid-pulse: stop now, settle
+            // Lock lost mid-pulse: stop now, settle. A blind pulse cut short (TOO FAST while it runs) still uses up one of the
+            // budget, or a shaft that outruns the scan on every pulse would get blind pulses without end. Its start angle is unknown,
+            // so it teaches no rate.
+            if (motion_only && on_) {
+                on_ = false; stopped_at_ = now; gap_ = true; reason_ = Reason::Cooldown;
+                if (blind_) { blind_ = false; ++resolves_; ++resolve_sum_; } else measure_pending_ = true;
+                return;
+            }
             if (settling && observed_ && motion_only) { reason_ = Reason::Cooldown; return; }
             // Hold (opt-in): the sensor withholds the angle by itself and reports no fault. Stay armed, motor off, bounded.
             if (motion_only && policy_.hold_ms && !observation_.degraded) {
@@ -114,6 +122,7 @@ public:
             halt(observation_.error, now); return;
         }
         holding_ = false;
+        if (blind_) { blind_ = false; ++resolves_; ++resolve_sum_; } // the angle appeared during a blind pulse: it is spent
         if (policy_.hold_ms) resolves_ = 0; // a valid angle ends the loss: the next one gets its own resolve budget
         if (now - observation_.at_ms >= policy_.sample_ttl_ms) { halt(Reason::Stale, now); return; }
         if (now - observation_.at_ms >= observation_.valid_for_ms) { halt(Reason::Stale, now); return; }

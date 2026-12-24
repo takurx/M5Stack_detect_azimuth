@@ -198,6 +198,17 @@ static void hold_tests() {
     on = 0; run(need, 4000); CHECK(on == 100 && r.resolvePulsesThisArm() == 5 && r.armed());                      // the arm's cap: one pulse left
     run(obs(121, 0), 10);
     on = 0; run(need, 4000); CHECK(on == 0 && r.resolvePulsesThisArm() == 5);                                     // none left
+    // A blind pulse cut short by TOO FAST (the shaft outran the scan) still uses up one of the budget.
+    {
+        n36::Policy c = h; c.resolve_pulses = 2; c.resolve_total = 5; c.hold_ms = 60000;
+        n36::Tracking k(c); k.arm(0); unsigned started = 0; bool was = false;
+        for (uint32_t m = 0; m < 6000; ++m) {
+            n36::Observation o = (k.motorOn() && m % 50 == 0) ? fast : need; // every blind pulse is cut at the next poll
+            o.at_ms = m; k.observe(o); k.tick(m, sun(121));
+            if (k.motorOn() && !was) ++started; was = k.motorOn();
+        }
+        CHECK(started == 2 && k.resolvePulsesUsed() == 2 && k.resolvePulsesThisArm() == 2 && k.armed() && k.holding());
+    }
     // Without hold the budget stays per arm, and resolve_total changes nothing below it.
     n36::Policy q = latched(); q.resolve_pulses = 2; q.resolve_total = 5;
     n36::Tracking s(q); s.arm(0); s.observe(need); on = 0;
@@ -327,6 +338,24 @@ static void world_tests() {
             // No re-lock: the first pulse breaks the lock; the default policy holds 5 s, then halts on NEED MOTION, with no blind motion.
             CHECK(!tracking.armed() && tracking.reason() == n36::Reason::NeedMotion && pulses <= 3 && plant.angle - start < 2.0);
         }
+        ++scenarios;
+    }
+    // The same firmware-like fast plants (no re-lock) with the sketch's blind resolve budget (10 per loss, 30 per arm, 100 ms,
+    // hold 5 s). Every blind pulse outruns the scan, so TOO FAST cuts it short; each one still uses up the budget, and the
+    // controller halts after 10 of them and the hold instead of pulsing blind without end.
+    for (double rate : {10.0, 40.0}) {
+        Plant plant; plant.rate = rate; plant.tau = .05; LockModel lock; lock.rest_resolves = false;
+        TwoWire bus; registers(bus, 120); m2enc::M2Encoder enc(bus); CHECK(enc.begin()==m2enc::Ok);
+        n36::Policy p; p.resolve_pulses = 10; p.resolve_total = 30; p.resolve_pulse_ms = 100; p.hold_ms = 5000; p.wait_deg = 2.0f;
+        n36::Tracking tracking(p); tracking.arm(0); double start = plant.angle; unsigned pulses = 0; bool was_on = false;
+        for (uint32_t ms = 0; ms <= 60000; ++ms) {
+            fake_ms = ms; plant.step(tracking.motorOn()); lock.observe(plant.velocity, 1);
+            if (ms % 50 == 0) { registers(bus, plant.angle); if (!lock.locked) unlockedFrame(bus, 1, fabs(plant.velocity) > lock.ceiling ? m2enc::TooFast : 0); tracking.observe(n36::readEncoder(enc, ms, 0)); }
+            tracking.tick(ms, sun(float(121 + .003 * ms / 1000.0)));
+            if (tracking.motorOn() && !was_on) ++pulses; was_on = tracking.motorOn();
+        }
+        CHECK(!tracking.armed() && tracking.resolvePulsesThisArm() == 10 && pulses <= 3 + 10); // up to 3 tracking pulses before the lock breaks
+        CHECK(plant.angle - start < 10 * .1 * rate + 2.0); // 10 blind pulses of at most 100 ms each, plus the tracking pulses and coasting
         ++scenarios;
     }
     for (double rate : {.4, .8, 1.2}) for (double inertia : {.02, .08}) {
