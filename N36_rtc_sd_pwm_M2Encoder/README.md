@@ -144,6 +144,14 @@ profile. With a profile, pressing B on a NOT SCANNING sensor sends
 configure-fixed and then start, each with receipt checking (matching command
 id and `M2_OK`), one retry with the same id after 500 ms, then failure shown as
 SCAN FAILED. It never arms; a second B press arms once the reading is valid.
+The sensor refuses a profile outside its FIXED limits (period 1 to 1000 ms,
+settling and blanking 10 to 10000 us each, 2 to 32 stable reads, and
+10 x (settling + blanking) <= period) with `M2_RANGE`, so the build rejects
+such a profile at compile time. For example 20000/2000/500/2 is refused
+(10 x 2500 us > 20000 us) and 50000/2000/500/3 is accepted. Choose a period
+whose remaining validity outlasts the 50 ms encoder poll: at 20 ms scans the
+sensor image 50db0200 reports about 39 to 46 ms, so the tracker would report
+STALE right after B; 50 ms scans report about 101 to 121 ms.
 Without a profile (the default) B on a stopped sensor does nothing, and the
 sensor must be configured and started with the host library separately.
 

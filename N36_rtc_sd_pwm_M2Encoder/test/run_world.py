@@ -28,7 +28,8 @@ def compile_run(include, output, sanitize=False, sketch=False, motor=False, scan
     if motor:
         command += ["-DN36_ENABLE_MOTOR=1", "-DN36_ALIGNMENT_CONFIRMED=1"]
     if scan:
-        command += ["-DN36_SCAN_PERIOD_US=20000", "-DN36_SCAN_SETTLE_US=2000", "-DN36_SCAN_BLANK_US=500", "-DN36_SCAN_STABLE_READS=2"]
+        # A profile the sensor accepts (10 x (settle + blank) <= period) whose remaining time outlasts the 50 ms poll.
+        command += ["-DN36_SCAN_PERIOD_US=50000", "-DN36_SCAN_SETTLE_US=2000", "-DN36_SCAN_BLANK_US=500", "-DN36_SCAN_STABLE_READS=3"]
     if sanitize:
         command += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
     compiled = subprocess.run(command, capture_output=True, text=True)

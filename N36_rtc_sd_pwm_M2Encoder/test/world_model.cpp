@@ -167,7 +167,7 @@ static void settling_tests() {
     CHECK(!b.armed() && b.reason() == n36::Reason::BusError); // a bus error is never "settling"
 }
 static void scan_tests() {
-    n36::ScanProfile profile; profile.period_us = 20000; profile.settle_us = 2000; profile.blank_us = 500; profile.stable_reads = 2;
+    n36::ScanProfile profile; profile.period_us = 50000; profile.settle_us = 2000; profile.blank_us = 500; profile.stable_reads = 3;
     TwoWire bus; registers(bus, 120); bus.status[6] = 3; bus.status[25] &= ~2; // stopped, unconfigured
     m2enc::M2Encoder enc(bus); CHECK(enc.begin() == m2enc::Ok);
     CHECK(n36::readEncoder(enc, 0, 0).error == n36::Reason::NotScanning);
@@ -176,6 +176,13 @@ static void scan_tests() {
     m2enc::Reading r; s.service(enc, r, 50); CHECK(s.state() == n36::ScanStarter::Starting && bus.last_op == m2enc::M2_START);
     s.service(enc, r, 100); CHECK(s.state() == n36::ScanStarter::Done && bus.command_count == 2);
     CHECK(n36::readEncoder(enc, 100, 0).valid);
+    // A profile outside the sensor's limits is refused (M2_RANGE): 10 x (2000 + 500) us > 20000 us.
+    TwoWire range; registers(range, 120); range.status[6] = 3; range.status[25] &= ~2;
+    m2enc::M2Encoder e1(range); CHECK(e1.begin() == m2enc::Ok);
+    n36::ScanProfile tight = profile; tight.period_us = 20000; tight.stable_reads = 2; n36::ScanStarter s1(tight);
+    CHECK(s1.request(e1, 0)); s1.service(e1, r, 50);
+    CHECK(s1.state() == n36::ScanStarter::Failed && s1.lastResult() == m2enc::M2_RANGE && range.command_count == 1);
+    CHECK(n36::readEncoder(e1, 100, 0).error == n36::Reason::NotScanning);
     // Rejected receipt fails, does not retry with a new id.
     TwoWire rej; registers(rej, 120); rej.status[6] = 3; rej.ack_result = m2enc::M2_MUST_STOP;
     m2enc::M2Encoder e2(rej); CHECK(e2.begin() == m2enc::Ok); n36::ScanStarter s2(profile); CHECK(s2.request(e2, 0));

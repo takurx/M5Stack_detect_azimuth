@@ -38,6 +38,16 @@
 #ifndef N36_SCAN_INVERTED
 #define N36_SCAN_INVERTED 0
 #endif
+// The sensor refuses FIXED outside its software argument limits (M2Encoder docs/protocol.md, "Commands") with
+// M2_RANGE, and the scan stays stopped. Catch that at build time: 1 to 1000 ms period, settling and blanking
+// 10 to 10000 us each, 2 to 32 stable reads, and 10 x (settling + blanking) <= period.
+static_assert(N36_SCAN_PERIOD_US == 0 ||
+              (N36_SCAN_PERIOD_US >= 1000 && N36_SCAN_PERIOD_US <= 1000000 &&
+               N36_SCAN_SETTLE_US >= 10 && N36_SCAN_SETTLE_US <= 10000 &&
+               N36_SCAN_BLANK_US >= 10 && N36_SCAN_BLANK_US <= 10000 &&
+               N36_SCAN_STABLE_READS >= 2 && N36_SCAN_STABLE_READS <= 32 &&
+               10UL * (N36_SCAN_SETTLE_US + N36_SCAN_BLANK_US) <= N36_SCAN_PERIOD_US),
+              "scan profile outside the sensor's FIXED limits: 10 x (settle + blank) must not exceed the period");
 #ifndef N36_RESOLVE_PULSES
 #define N36_RESOLVE_PULSES 0
 #endif
