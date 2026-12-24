@@ -209,6 +209,20 @@ static void hold_tests() {
         }
         CHECK(started == 2 && k.resolvePulsesUsed() == 2 && k.resolvePulsesThisArm() == 2 && k.armed() && k.holding());
     }
+    // A loss that starts with TOO FAST and then needs motion: the hold timer starts when the blind pulses end, so the loss
+    // gets the full hold after its pulses instead of a hold the TOO FAST phase has already used up.
+    {
+        n36::Policy c = h; c.resolve_pulses = 2; c.resolve_total = 5; // hold_ms stays at the default
+        n36::Tracking k(c); k.arm(0); uint32_t last_off = 0, latched = 0; bool was = false;
+        for (uint32_t m = 0; m < 20000 && !latched; ++m) {
+            n36::Observation o = m < 3000 ? fast : need; o.at_ms = m; k.observe(o); k.tick(m, sun(121));
+            if (was && !k.motorOn()) last_off = m;
+            was = k.motorOn();
+            if (!k.armed()) latched = m;
+        }
+        CHECK(k.resolvePulsesThisArm() == 2 && last_off > 3000 && latched && k.reason() == n36::Reason::NeedMotion);
+        CHECK(latched - last_off >= c.hold_ms); // the full hold after the last blind pulse
+    }
     // Without hold the budget stays per arm, and resolve_total changes nothing below it.
     n36::Policy q = latched(); q.resolve_pulses = 2; q.resolve_total = 5;
     n36::Tracking s(q); s.arm(0); s.observe(need); on = 0;

@@ -44,7 +44,7 @@ struct Policy {
     uint8_t resolve_pulses = 0; uint32_t resolve_pulse_ms = 100;
     // Hold instead of halt. A reading the sensor withholds by itself and without a sensor fault (NEED MOTION,
     // NO ABSOLUTE, TOO FAST) keeps the tracker armed with the motor off for up to hold_ms, and tracking resumes
-    // on the next valid angle. 0 latches every stop until B, as N36 did before.
+    // on the next valid angle. The hold counts from the end of the loss's blind resolve pulses (and their gap). 0 latches every stop until B, as N36 did before.
     // Bus errors, sensor faults, restarts, probation, configuration, stall, alignment and night still halt.
     uint32_t hold_ms = 5000;
     // With hold_ms > 0 the resolve budget above is per loss of the angle: it refills on a valid reading.
@@ -95,6 +95,7 @@ public:
             // Bounded blind resolve: only NEED MOTION, only without a sensor fault, only within budget.
             if (observed_ && observation_.error == Reason::NeedMotion && !observation_.degraded &&
                 resolves_ < policy_.resolve_pulses && resolve_sum_ < resolveCap()) {
+                holding_ = false; // the hold starts after this loss's blind pulses, however the loss began (TOO FAST included)
                 if (on_ && now - pulse_at_ >= policy_.resolve_pulse_ms) { on_ = false; blind_ = false; stopped_at_ = now; gap_ = true; ++resolves_; ++resolve_sum_; }
                 else if (!on_) {
                     if (gap_ && now - stopped_at_ < policy_.gap_ms) { reason_ = Reason::Cooldown; return; }
