@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = "73d6df16cf9bb8336d8cef991799e35eaf54aee7"
+PIN = "b0f9fc090717ce60a6398ac89280359b48dff5a7"
 parser = argparse.ArgumentParser()
 parser.add_argument("library", type=Path)
 args = parser.parse_args()
@@ -55,6 +55,7 @@ mutants = {
     "scan_retries_forever": ("ScanControl.h", "!retried_ && e.retry()", "e.retry()"),
     "scanning_read_as_stopped": ("EncoderInput.h", "r.state == m2enc::M2_STOPPED", "r.state != 2"),
     "too_fast_ignored": ("EncoderInput.h", "if (r.core_status & m2enc::TooFast)", "if (false)"),
+    "probation_withholds_valid_angle": ("EncoderInput.h", "if (!r.usable(micros())) {", "if (!r.usable(micros()) || (r.core_status & m2enc::Probation)) {"),
 }
 with tempfile.TemporaryDirectory(prefix="n36-world-") as directory:
     temporary = Path(directory)

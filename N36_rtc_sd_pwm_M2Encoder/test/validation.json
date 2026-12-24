@@ -1,30 +1,30 @@
 {
   "result": "PASS",
-  "library_commit": "73d6df16cf9bb8336d8cef991799e35eaf54aee7",
+  "library_commit": "b0f9fc090717ce60a6398ac89280359b48dff5a7",
   "world": {
-    "world_scenarios": 14,
+    "world_scenarios": 15,
     "max_tracking_error_deg": 0.380005,
     "max_pulse_ms": 200,
-    "checks": 2220155,
+    "checks": 2430155,
     "physical_proven": false
   },
   "sketch": [
     {
-      "sketch_checks": 29741,
+      "sketch_checks": 29745,
       "motor_enabled_in_stub": false,
       "scan_profile_in_build": false,
       "max_pulse_ms": 0,
       "esp32_emulated": false
     },
     {
-      "sketch_checks": 29741,
+      "sketch_checks": 29745,
       "motor_enabled_in_stub": true,
       "scan_profile_in_build": false,
       "max_pulse_ms": 200,
       "esp32_emulated": false
     },
     {
-      "sketch_checks": 29742,
+      "sketch_checks": 29746,
       "motor_enabled_in_stub": false,
       "scan_profile_in_build": true,
       "max_pulse_ms": 0,
@@ -49,21 +49,22 @@
     "scan_receipt_result_ignored",
     "scan_retries_forever",
     "scanning_read_as_stopped",
-    "too_fast_ignored"
+    "too_fast_ignored",
+    "probation_withholds_valid_angle"
   ],
   "hardware_tested": false,
   "sensor_firmware_emulated": false,
   "host_compiler": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
   "source_sha256": {
-    "include/EncoderInput.h": "6c2877008e70c7102d4a719243d3a78139321e3336ae49827f238383535af1a0",
+    "include/EncoderInput.h": "f25645f72d86e5a8a095375b2944801fd126b84b0926aecdd3eb85a002d9491d",
     "include/FlightLog.h": "57626b9733a8a4c58667c42186c1a39ebc217cea2716fcb508dd617832cac0f8",
     "include/ScanControl.h": "39385fd99e19a1be5f6c4a9b337c5630c5971d07931c3db19ab2d569cda5d991",
     "include/SunTable.h": "fc575d2ff50bf439c4a695babb8a51197a85004ce318d6d0e8418986f4ce97f8",
     "include/Tracking.h": "8a6fa970405c061d90520daaff5f82e9e650792daf3056cdca733218e8984559",
-    "platformio.ini": "016838a9ad3396c085e470f2a0a618b72acaa282f0d784f090c2e1297c9cf02b",
+    "platformio.ini": "6abd5e76c0ff6835743ad54b224c422f54bbd7476181d4432d18d4a73241e94d",
     "src/main.cpp": "acab2d7e9892b5f3d488147dac9a86a5cc6c17c1c15ae264078fb05a1374e971",
-    "test/run_world.py": "f3823f8c1edd859348ae342cbf332f22ee042feb48475260c2b6f0a282f2f506",
-    "test/sketch_world.cpp": "72f237bbf7972d107b2a106ea0b1bb538264a7c129ad5e371b14d087600657bf",
+    "test/run_world.py": "6f54c6e59d91cbd6e79daa9f33d48b3a81729e64ea1b5e65b35b6b622d7d6e40",
+    "test/sketch_world.cpp": "19e05d7e71762307431a97dff37c0743da238e4b32d02ee925ef62b99f5f5f3c",
     "test/stubs/Adafruit_BNO055.h": "8e3ed1e1a03dcb469d91c59e1db45211b3c48550a14433227538fe2d85795153",
     "test/stubs/Arduino.h": "e5b807dd0a42c9df8c708dac6bacf6ecfa24987c16943c01a5a6e5befa71e51a",
     "test/stubs/M5Stack.h": "0de6bbcd7a6dc17489360cff4588d6fe3cf14cecd8689896e6b47e11f7993949",
@@ -72,6 +73,6 @@
     "test/stubs/Wire.h": "a984b2479ca0829fddf87930539317185329a452acc226c2fbcc031876b74a04",
     "test/stubs/esp_system.h": "5878b2c3e5cc20258320c8aab4c290c27c1825d2005c3f8c2567656f046764d7",
     "test/stubs/esp_task_wdt.h": "e658b0cef967ee094c5535f513d7df0fd5f4f11a688c2b8aee2ff6fbd061dfaf",
-    "test/world_model.cpp": "d3382dce3ed7a9111bdada99609c28ab8d17169209cbe6b528bf692ed9fb72fd"
+    "test/world_model.cpp": "7dbaae3e420977ab09011a63686073963e8dbebbe906f77cf9c3723a11b8e473"
   }
 }

@@ -75,6 +75,10 @@ int main() {
 #else
     CHECK(Wire.command_count==0 && !tracker.armed() && fake_pwm==0 && scan_starter.state()==n36::ScanStarter::Idle);
 #endif
+    // PROBATION with the sensor's valid bit: the angle is used and B arms.
+    reset(); Wire.status[7]|=m2enc::Probation;
+    for(fake_ms=300;fake_ms<400;++fake_ms)loop();
+    CHECK(observation.valid); M5.BtnB.pressed=true; loop(); CHECK(tracker.armed() && Wire.command_count==0);
     // A running sensor without a lock (state 1): B never re-configures it; with or without a profile no command is sent.
     reset(); unlockedFrame(Wire,1);
     for(fake_ms=300;fake_ms<400;++fake_ms)loop();

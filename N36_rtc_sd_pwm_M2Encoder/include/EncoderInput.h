@@ -22,9 +22,11 @@ inline Observation readEncoder(m2enc::M2Encoder& encoder, uint32_t started_ms, f
     if (r.core_status & m2enc::TooFast) { o.error = Reason::TooFast; return o; } // an edge outran the scan window
     if (r.core_status & m2enc::NeedMotion) { o.error = Reason::NeedMotion; return o; }
     if (r.state != 2) { o.error = Reason::NotAbsolute; return o; } // running, no lock, no reason given
-    if (r.core_status & m2enc::Probation) { o.error = Reason::Probation; return o; }
+    // Probation (the sensor's own sensor or wiring check is open) does not withdraw an angle the sensor marks
+    // valid (M2Encoder 0.4.0); the sensor withholds the angle itself while the check matters. Without an angle it is named.
+    if (!r.usable(micros())) { if (r.core_status & m2enc::Probation) o.error = Reason::Probation; return o; }
     m2enc::Position p;
-    if (!r.usable(micros()) || encoder.readPosition(p) != m2enc::Ok) return o;
+    if (encoder.readPosition(p) != m2enc::Ok) return o;
     const uint32_t now_us = micros();
     float degrees;
     if (!r.usable(now_us) || !p.angleDegrees(now_us, degrees) || !isfinite(offset_deg)) {

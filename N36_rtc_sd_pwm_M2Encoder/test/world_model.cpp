@@ -28,7 +28,7 @@ static void adapter_tests() {
         registers(bus,120); bus.status[24]=version;
         CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::Firmware);
     }
-    for(uint8_t flag : {uint8_t(m2enc::Probation),uint8_t(m2enc::ConfigurationError),uint8_t(m2enc::NeedMotion)}) {
+    for(uint8_t flag : {uint8_t(m2enc::ConfigurationError),uint8_t(m2enc::NeedMotion)}) {
         registers(bus,120); bus.status[7]|=flag; CHECK(!n36::readEncoder(encoder,0,0).valid);
     }
     // The sensor's own states are named, not folded into BUS ERROR.
@@ -37,7 +37,12 @@ static void adapter_tests() {
     registers(bus,120); bus.status[7]|=m2enc::NeedMotion|m2enc::Degraded; o=n36::readEncoder(encoder,0,0);
     CHECK(!o.valid && o.error==n36::Reason::NeedMotion && o.degraded);
     registers(bus,120); bus.status[7]|=m2enc::TooFast|m2enc::NeedMotion; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::TooFast);
-    registers(bus,120); bus.status[7]|=m2enc::Probation; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::Probation);
+    // Probation with the sensor's valid bit: the sensor calls the angle confirmed, so it is used (M2Encoder 0.4.0).
+    registers(bus,120); bus.status[7]|=m2enc::Probation; o=n36::readEncoder(encoder,0,2);
+    CHECK(o.valid && fabs(o.degrees-122)<.001 && o.error==n36::Reason::Ok);
+    // Probation without an angle and without NeedMotion is named.
+    registers(bus,120); bus.status[7]|=m2enc::Probation; bus.status[25]&=uint8_t(~1u);
+    CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::Probation);
     registers(bus,120); bus.status[7]|=m2enc::ConfigurationError; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::SensorConfig);
     registers(bus,120); bus.status[6]=3; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NotScanning);
     registers(bus,120); bus.status[25]&=~2; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NotScanning);
@@ -278,6 +283,21 @@ static void world_tests() {
             tracking.tick(ms, target);
             if (tracking.motorOn()) { ++pulse; if (pulse > max_pulse) max_pulse = pulse; } else pulse = 0;
             CHECK(tracking.armed()); CHECK(pulse <= 200);
+            if (ms > 30000) { double error = n36::distance(plant.angle, target.azimuth); if (error > max_error) max_error = error; CHECK(error < .65); }
+        }
+        ++scenarios;
+    }
+    // Wiring not verified yet: the sensor sets PROBATION on every frame and still marks the angle valid
+    // (sensor image 50db0200 after a power-up, until about 324 cells of travel). Tracking must not stop on it.
+    {
+        Plant plant; TwoWire bus; registers(bus, plant.angle); m2enc::M2Encoder enc(bus); CHECK(enc.begin()==m2enc::Ok);
+        n36::Tracking tracking; tracking.arm(0);
+        for (uint32_t ms = 0; ms < 120000; ++ms) {
+            fake_ms=ms; plant.step(tracking.motorOn());
+            auto target = sun(float(121 + .003 * ms / 1000.0));
+            if (ms % 50 == 0) { registers(bus, plant.angle); bus.status[7] |= m2enc::Probation; tracking.observe(n36::readEncoder(enc, ms, 0)); }
+            tracking.tick(ms, target);
+            CHECK(tracking.armed());
             if (ms > 30000) { double error = n36::distance(plant.angle, target.azimuth); if (error > max_error) max_error = error; CHECK(error < .65); }
         }
         ++scenarios;

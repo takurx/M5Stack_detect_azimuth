@@ -9,7 +9,7 @@ itself named WIP; this copy does not establish that it is deployed or qualified.
 
 This version uses the existing public
 [M2Encoder host library](https://github.com/bakemocho/m2-absolute-encoder-i2c-host)
-at `73d6df16cf9bb8336d8cef991799e35eaf54aee7` (0.2.1). The dependency is pinned,
+at `b0f9fc090717ce60a6398ac89280359b48dff5a7` (0.4.0). The dependency is pinned,
 not vendored. It requires **protocol 1 / core 0x0E**; the old 0x07 interface is
 rejected. This sample contains no sensor decoder or sensor firmware.
 
@@ -71,7 +71,9 @@ using this sample. N36 does not silently configure/start scanning or store
 settings. When the encoder is not absolute, align/reacquire under a separate
 supervised procedure. The sample will not energize the motor to discover an unknown
 position. Valid degraded readings remain usable and show a service indication;
-probation, contradictory status, multiple candidates and invalid ranges stop.
+an angle the sensor marks valid while its wiring or sensor check is still open
+(PROBATION flag) is used as well, as M2Encoder 0.4.0 reports it; contradictory
+status, multiple candidates and invalid ranges stop.
 
 This remains one-way control, matching N34's single PWM output. It will only
 move forward toward a target within 5 degrees; it will not take a near-full
@@ -115,7 +117,8 @@ output stays off and a later explicit arm is required.
 ## Sensor states, diagnostics and scan start
 
 The adapter names the sensor's own states instead of folding them into a bus
-error: NOT SCANNING (stopped or unconfigured), SENSOR CONFIG, PROBATION,
+error: NOT SCANNING (stopped or unconfigured), SENSOR CONFIG, PROBATION (no
+angle while the sensor's own check is open, without a request for motion),
 NEED MOTION, TOO FAST and SENSOR RESTART. Only acquisition state 3 (stopped) or
 an unconfigured sensor is NOT SCANNING. A running sensor without a lock reports
 state 0 (waiting for fresh reads) or 1 (reacquiring) together with NeedMotion,
@@ -219,7 +222,7 @@ watchdog or emergency-stop circuit is implemented by this sample.
 
 ```sh
 git clone https://github.com/bakemocho/m2-absolute-encoder-i2c-host.git /tmp/m2-host
-git -C /tmp/m2-host checkout 73d6df16cf9bb8336d8cef991799e35eaf54aee7
+git -C /tmp/m2-host checkout b0f9fc090717ce60a6398ac89280359b48dff5a7
 python3 N36_rtc_sd_pwm_M2Encoder/test/run_world.py /tmp/m2-host
 ```
 
@@ -237,7 +240,8 @@ The synthetic sensor quantizes that angle into protocol-1 Status/Position frames
 it never copies the target into the measurement. The BNO stub deliberately
 disagrees with the encoder to check that it cannot override the feedback.
 
-The suite covers six speed/inertia combinations (0.4/0.8/1.2 deg/s and
+The suite covers a PROBATION case (the sensor marks every angle valid while
+its wiring check is open, as after a power-up), six speed/inertia combinations (0.4/0.8/1.2 deg/s and
 20/80 ms, initial 0.1 degree backlash), four fast-shaft cases (10 and 40 deg/s
 with an assumed 5 deg/s sensor lock ceiling; a lost lock is sent as the sensor
 firmware builds the frame, state 1 without an angle, with TOO FAST while outrun;
@@ -248,7 +252,7 @@ on NEED MOTION after bounded motion), NACK/short-read
 recovery and jam/frozen register cases; unit cases add north wrap, stale data, night, STOP, no rearm,
 bad firmware/status/range, CRC corruption, origin adjustment, device TTL and
 expiry during the second read, and sun-table boundaries. ASan/UBSan check host runs.
-Seventeen separately compiled gate-removal mutants must fail at runtime, not merely
+Eighteen separately compiled gate-removal mutants must fail at runtime, not merely
 fail compilation. `test/validation.json` records the observed result and source
 hashes. Model error/PWM timings are not hardware specifications, all-input
 proof, ESP32 instruction timing or sensor-firmware emulation.
