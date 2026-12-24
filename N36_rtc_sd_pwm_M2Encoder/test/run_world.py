@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = "73d6df16cf9bb8336d8cef991799e35eaf54aee7"
+PIN = "b0f9fc090717ce60a6398ac89280359b48dff5a7"
 parser = argparse.ArgumentParser()
 parser.add_argument("library", type=Path)
 args = parser.parse_args()
@@ -28,7 +28,8 @@ def compile_run(include, output, sanitize=False, sketch=False, motor=False, scan
     if motor:
         command += ["-DN36_ENABLE_MOTOR=1", "-DN36_ALIGNMENT_CONFIRMED=1"]
     if scan:
-        command += ["-DN36_SCAN_PERIOD_US=20000", "-DN36_SCAN_SETTLE_US=2000", "-DN36_SCAN_BLANK_US=500", "-DN36_SCAN_STABLE_READS=2"]
+        # A profile the sensor accepts (10 x (settle + blank) <= period) whose remaining time outlasts the 50 ms poll.
+        command += ["-DN36_SCAN_PERIOD_US=50000", "-DN36_SCAN_SETTLE_US=2000", "-DN36_SCAN_BLANK_US=500", "-DN36_SCAN_STABLE_READS=3"]
     if sanitize:
         command += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
     compiled = subprocess.run(command, capture_output=True, text=True)
@@ -52,6 +53,9 @@ mutants = {
     "resolve_ignores_sensor_fault": ("Tracking.h", "!observation_.degraded &&", ""),
     "scan_receipt_result_ignored": ("ScanControl.h", "r.command_result == m2enc::M2_OK", "true"),
     "scan_retries_forever": ("ScanControl.h", "!retried_ && e.retry()", "e.retry()"),
+    "scanning_read_as_stopped": ("EncoderInput.h", "r.state == m2enc::M2_STOPPED", "r.state != 2"),
+    "too_fast_ignored": ("EncoderInput.h", "if (r.core_status & m2enc::TooFast)", "if (false)"),
+    "probation_withholds_valid_angle": ("EncoderInput.h", "if (!r.usable(micros())) {", "if (!r.usable(micros()) || (r.core_status & m2enc::Probation)) {"),
 }
 with tempfile.TemporaryDirectory(prefix="n36-world-") as directory:
     temporary = Path(directory)

@@ -28,7 +28,7 @@ static void adapter_tests() {
         registers(bus,120); bus.status[24]=version;
         CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::Firmware);
     }
-    for(uint8_t flag : {uint8_t(m2enc::Probation),uint8_t(m2enc::ConfigurationError),uint8_t(m2enc::NeedMotion)}) {
+    for(uint8_t flag : {uint8_t(m2enc::ConfigurationError),uint8_t(m2enc::NeedMotion)}) {
         registers(bus,120); bus.status[7]|=flag; CHECK(!n36::readEncoder(encoder,0,0).valid);
     }
     // The sensor's own states are named, not folded into BUS ERROR.
@@ -37,10 +37,31 @@ static void adapter_tests() {
     registers(bus,120); bus.status[7]|=m2enc::NeedMotion|m2enc::Degraded; o=n36::readEncoder(encoder,0,0);
     CHECK(!o.valid && o.error==n36::Reason::NeedMotion && o.degraded);
     registers(bus,120); bus.status[7]|=m2enc::TooFast|m2enc::NeedMotion; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::TooFast);
-    registers(bus,120); bus.status[7]|=m2enc::Probation; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::Probation);
+    // Probation with the sensor's valid bit: the sensor calls the angle confirmed, so it is used (M2Encoder 0.4.0).
+    registers(bus,120); bus.status[7]|=m2enc::Probation; o=n36::readEncoder(encoder,0,2);
+    CHECK(o.valid && fabs(o.degrees-122)<.001 && o.error==n36::Reason::Ok);
+    // Probation without an angle and without NeedMotion is named.
+    registers(bus,120); bus.status[7]|=m2enc::Probation; bus.status[25]&=uint8_t(~1u);
+    CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::Probation);
     registers(bus,120); bus.status[7]|=m2enc::ConfigurationError; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::SensorConfig);
     registers(bus,120); bus.status[6]=3; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NotScanning);
     registers(bus,120); bus.status[25]&=~2; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NotScanning);
+    // A running sensor without a lock, as the board reports it: state 0 or 1, never NOT SCANNING.
+    for(uint8_t state : {uint8_t(0),uint8_t(1)}) {
+        registers(bus,120); unlockedFrame(bus,state); o=n36::readEncoder(encoder,0,0);
+        CHECK(!o.valid && o.error==n36::Reason::NeedMotion && !o.degraded);
+    }
+    // TooFast arrives with state 1 and NeedMotion; it is named, also while the wiring check is open.
+    registers(bus,120); unlockedFrame(bus,1,m2enc::TooFast); CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::TooFast);
+    registers(bus,120); unlockedFrame(bus,1,m2enc::TooFast|m2enc::Probation); CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::TooFast);
+    // Probation without an angle: the board asks for travel (NeedMotion), which is what withholds the angle.
+    registers(bus,120); unlockedFrame(bus,1,m2enc::Probation); CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NeedMotion);
+    // A running state without a lock and without a reason flag is not absolute; an unknown state is never NOT SCANNING.
+    for(uint8_t state : {uint8_t(1),uint8_t(4)}) {
+        registers(bus,120); unlockedFrame(bus,state); bus.status[7]&=uint8_t(~m2enc::NeedMotion);
+        CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NotAbsolute);
+    }
+    registers(bus,120); unlockedFrame(bus,3); CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NotScanning);
     registers(bus,120); bus.nack=true; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::BusError);
     for(uint16_t cell : {uint16_t(1800),uint16_t(65535)}) {
         registers(bus,120); m2enc::em_p16(bus.status.data()+8,cell);
@@ -151,7 +172,7 @@ static void settling_tests() {
     CHECK(!b.armed() && b.reason() == n36::Reason::BusError); // a bus error is never "settling"
 }
 static void scan_tests() {
-    n36::ScanProfile profile; profile.period_us = 20000; profile.settle_us = 2000; profile.blank_us = 500; profile.stable_reads = 2;
+    n36::ScanProfile profile; profile.period_us = 50000; profile.settle_us = 2000; profile.blank_us = 500; profile.stable_reads = 3;
     TwoWire bus; registers(bus, 120); bus.status[6] = 3; bus.status[25] &= ~2; // stopped, unconfigured
     m2enc::M2Encoder enc(bus); CHECK(enc.begin() == m2enc::Ok);
     CHECK(n36::readEncoder(enc, 0, 0).error == n36::Reason::NotScanning);
@@ -160,6 +181,13 @@ static void scan_tests() {
     m2enc::Reading r; s.service(enc, r, 50); CHECK(s.state() == n36::ScanStarter::Starting && bus.last_op == m2enc::M2_START);
     s.service(enc, r, 100); CHECK(s.state() == n36::ScanStarter::Done && bus.command_count == 2);
     CHECK(n36::readEncoder(enc, 100, 0).valid);
+    // A profile outside the sensor's limits is refused (M2_RANGE): 10 x (2000 + 500) us > 20000 us.
+    TwoWire range; registers(range, 120); range.status[6] = 3; range.status[25] &= ~2;
+    m2enc::M2Encoder e1(range); CHECK(e1.begin() == m2enc::Ok);
+    n36::ScanProfile tight = profile; tight.period_us = 20000; tight.stable_reads = 2; n36::ScanStarter s1(tight);
+    CHECK(s1.request(e1, 0)); s1.service(e1, r, 50);
+    CHECK(s1.state() == n36::ScanStarter::Failed && s1.lastResult() == m2enc::M2_RANGE && range.command_count == 1);
+    CHECK(n36::readEncoder(e1, 100, 0).error == n36::Reason::NotScanning);
     // Rejected receipt fails, does not retry with a new id.
     TwoWire rej; registers(rej, 120); rej.status[6] = 3; rej.ack_result = m2enc::M2_MUST_STOP;
     m2enc::M2Encoder e2(rej); CHECK(e2.begin() == m2enc::Ok); n36::ScanStarter s2(profile); CHECK(s2.request(e2, 0));
@@ -227,7 +255,8 @@ static void world_tests() {
         for (uint32_t ms = 0; ms <= 60000; ++ms) {
             fake_ms = ms; plant.step(tracking.motorOn()); lock.observe(plant.velocity, 1);
             auto target = sun(float(121 + .003 * ms / 1000.0));
-            if (ms % 50 == 0) { registers(bus, plant.angle); if (!lock.locked) bus.status[7] |= fabs(plant.velocity) > lock.ceiling ? m2enc::TooFast | m2enc::NeedMotion : m2enc::NeedMotion; tracking.observe(n36::readEncoder(enc, ms, 0)); }
+            // Lost lock as the board reports it: state 1, no angle, NeedMotion, and TooFast while outrun.
+            if (ms % 50 == 0) { registers(bus, plant.angle); if (!lock.locked) unlockedFrame(bus, 1, fabs(plant.velocity) > lock.ceiling ? m2enc::TooFast : 0); tracking.observe(n36::readEncoder(enc, ms, 0)); }
             tracking.tick(ms, target);
             if (tracking.motorOn() && !was_on) ++pulses; was_on = tracking.motorOn();
             CHECK(tracking.pulseLengthMs() <= 200);
@@ -254,6 +283,21 @@ static void world_tests() {
             tracking.tick(ms, target);
             if (tracking.motorOn()) { ++pulse; if (pulse > max_pulse) max_pulse = pulse; } else pulse = 0;
             CHECK(tracking.armed()); CHECK(pulse <= 200);
+            if (ms > 30000) { double error = n36::distance(plant.angle, target.azimuth); if (error > max_error) max_error = error; CHECK(error < .65); }
+        }
+        ++scenarios;
+    }
+    // Wiring not verified yet: the sensor sets PROBATION on every frame and still marks the angle valid
+    // (sensor image 50db0200 after a power-up, until about 324 cells of travel). Tracking must not stop on it.
+    {
+        Plant plant; TwoWire bus; registers(bus, plant.angle); m2enc::M2Encoder enc(bus); CHECK(enc.begin()==m2enc::Ok);
+        n36::Tracking tracking; tracking.arm(0);
+        for (uint32_t ms = 0; ms < 120000; ++ms) {
+            fake_ms=ms; plant.step(tracking.motorOn());
+            auto target = sun(float(121 + .003 * ms / 1000.0));
+            if (ms % 50 == 0) { registers(bus, plant.angle); bus.status[7] |= m2enc::Probation; tracking.observe(n36::readEncoder(enc, ms, 0)); }
+            tracking.tick(ms, target);
+            CHECK(tracking.armed());
             if (ms > 30000) { double error = n36::distance(plant.angle, target.azimuth); if (error > max_error) max_error = error; CHECK(error < .65); }
         }
         ++scenarios;

@@ -38,6 +38,16 @@
 #ifndef N36_SCAN_INVERTED
 #define N36_SCAN_INVERTED 0
 #endif
+// The sensor refuses FIXED outside its software argument limits (M2Encoder docs/protocol.md, "Commands") with
+// M2_RANGE, and the scan stays stopped. Catch that at build time: 1 to 1000 ms period, settling and blanking
+// 10 to 10000 us each, 2 to 32 stable reads, and 10 x (settling + blanking) <= period.
+static_assert(N36_SCAN_PERIOD_US == 0 ||
+              (N36_SCAN_PERIOD_US >= 1000 && N36_SCAN_PERIOD_US <= 1000000 &&
+               N36_SCAN_SETTLE_US >= 10 && N36_SCAN_SETTLE_US <= 10000 &&
+               N36_SCAN_BLANK_US >= 10 && N36_SCAN_BLANK_US <= 10000 &&
+               N36_SCAN_STABLE_READS >= 2 && N36_SCAN_STABLE_READS <= 32 &&
+               10UL * (N36_SCAN_SETTLE_US + N36_SCAN_BLANK_US) <= N36_SCAN_PERIOD_US),
+              "scan profile outside the sensor's FIXED limits: 10 x (settle + blank) must not exceed the period");
 #ifndef N36_RESOLVE_PULSES
 #define N36_RESOLVE_PULSES 0
 #endif
@@ -79,7 +89,9 @@ static void serviceDiagnostics(uint32_t now) {
     diag_at = now;
     m2enc::BoardDiagnostic d; diag_ok = encoder.readBoardDiagnostic(d) == m2enc::Ok && d.valid;
     if (diag_ok) { diag_reset_cause = d.reset_cause; diag_fault_count = d.fault_count; }
-    m2enc::Quality q; quality_ok = encoder.readQuality(q) == m2enc::Ok;
+    // The sensor fills the dead/suspect masks only when a CAPTURE completes, and N36 never sends CAPTURE.
+    // Without a completed capture the counts are unknown, not zero.
+    m2enc::Quality q; quality_ok = encoder.readQuality(q) == m2enc::Ok && q.complete && q.capture_id != 0;
     if (quality_ok) { dead_sensors = popcount10(q.dead_mask); suspect_sensors = popcount10(q.suspect_mask); }
 }
 static void stop() { tracker.stop(millis()); output(); }
@@ -155,7 +167,7 @@ void loop() {
         n36::LogRow row; row.ms = now; row.utc = utc; row.angle = observation.degrees; row.valid = observation.valid;
         row.reason = uint8_t(tracker.reason()); row.target = target.azimuth; row.pwm = motor_enabled && tracker.motorOn();
         row.pulse_ms = uint16_t(tracker.pulseLengthMs()); row.rate = tracker.rateDegPerMs(); row.resolves = tracker.resolvePulsesUsed();
-        row.reset_cause = diag_reset_cause; row.fault = diag_fault_count; row.dead = uint8_t(dead_sensors);
+        row.reset_cause = diag_reset_cause; row.fault = diag_fault_count; row.dead = quality_ok ? uint8_t(dead_sensors) : n36::LogRow::unknown;
         flight_log.record(row); logged_reason = tracker.reason();
     }
     if (tracker.motorOn()) return; // Do not hide an SD/LCD/BNO stall inside PWM.
@@ -186,7 +198,8 @@ void loop() {
         M5.Lcd.printf("%-22s\n", n36::name(tracker.reason()));
         M5.Lcd.printf("M2: %7.2f %s   \n", observation.degrees, observation.valid ? "valid" : "INVALID");
         M5.Lcd.printf("Service: %s %s     \n", observation.degraded ? "yes" : "no", scan_starter.active() || scan_starter.state() == n36::ScanStarter::Failed ? scan_starter.name() : "");
-        if (diag_ok || quality_ok) M5.Lcd.printf("Diag rc=%02x f=%u dead=%u sus=%u \n", diag_reset_cause, diag_fault_count, dead_sensors, suspect_sensors);
+        if (quality_ok) M5.Lcd.printf("Diag rc=%02x f=%u dead=%u sus=%u \n", diag_reset_cause, diag_fault_count, dead_sensors, suspect_sensors);
+        else if (diag_ok) M5.Lcd.printf("Diag rc=%02x f=%u dead=- sus=- \n", diag_reset_cause, diag_fault_count);
         else M5.Lcd.println("Diag: -                 ");
         M5.Lcd.printf("Sun: %7.2f %s   \n", target.azimuth, target.valid ? "valid" : "INVALID");
         M5.Lcd.printf("BNO: %7.2f (%u/%u)   \n", imu_heading, imu_sys, imu_mag);
