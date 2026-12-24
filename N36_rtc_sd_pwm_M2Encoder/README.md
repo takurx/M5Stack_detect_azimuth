@@ -209,9 +209,12 @@ a guess until the loaded shaft speed is measured. Then size them together:
 A blind pulse that the sensor cuts short with TOO FAST (the shaft outran the
 scan) is stopped at once and still counts against both budgets, so a shaft too
 fast for the scan gets at most `N36_RESOLVE_PULSES` short blind pulses per loss.
+A blind pulse never teaches the learned pulse length or shaft rate, since its
+start angle is unknown; it also drops a measurement still pending from the
+tracking pulse before it.
 
 The world-model and sketch tests cover hold, both budgets and the first angle
-by blind pulses, and reject nine mutants of them. The sensor model is a status
+by blind pulses, and reject eleven mutants of them. The sensor model is a status
 flag that clears after a set travel; it is not the sensor firmware, and nothing
 here was run on hardware.
 
@@ -306,7 +309,7 @@ on NEED MOTION after bounded motion and the 5 s hold), NACK/short-read
 recovery and jam/frozen register cases; unit cases add north wrap, stale data, night, STOP, no rearm,
 bad firmware/status/range, CRC corruption, origin adjustment, device TTL and
 expiry during the second read, and sun-table boundaries. ASan/UBSan check host runs.
-Twenty-seven separately compiled gate-removal mutants must fail at runtime, not merely
+Twenty-nine separately compiled gate-removal mutants must fail at runtime, not merely
 fail compilation. `test/validation.json` records the observed result and source
 hashes. Model error/PWM timings are not hardware specifications, all-input
 proof, ESP32 instruction timing or sensor-firmware emulation.

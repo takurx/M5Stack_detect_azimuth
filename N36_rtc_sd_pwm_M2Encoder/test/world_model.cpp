@@ -248,6 +248,38 @@ static void hold_tests() {
         for (uint32_t m = 0; m < 20000 && !latched; ++m) { n36::Observation o = fast; o.at_ms = m; f.observe(o); f.tick(m, sun(121)); if (!f.armed()) latched = m; }
         CHECK(latched == c.hold_ms && f.resolvePulsesThisArm() == 0);
     }
+    // A blind pulse never teaches a rate or a pulse length: its start angle is unknown. (a) First angle during a blind pulse
+    // that the tracking branch then ends (pulse_start_deg_ is NAN): the pulse length must not double. (b) A tracking pulse
+    // cut by the lost lock leaves a measurement pending; the blind pulses that follow move the shaft, so that measurement
+    // is dropped and the stale start angle teaches nothing. (c) As (b), but the blind pulse is stopped at the target and the
+    // pending measurement would run at the next pulse start.
+    {
+        n36::Policy c = h; c.resolve_pulses = 2; c.resolve_total = 5;
+        n36::Tracking a(c); a.arm(0);
+        for (uint32_t m = 0; m <= 835; ++m) {                          // the blind pulse, its gap, and the next pulse's start
+            n36::Observation o = m < 30 ? need : obs(120.1f, m); if (m < 30) o.at_ms = m;
+            a.observe(o); a.tick(m, sun(121));
+        }
+        CHECK(a.motorOn() && a.pulseLengthMs() == c.min_pulse_ms && !isfinite(a.rateDegPerMs()));
+        n36::Tracking b(c); b.arm(0); float shaft = 120;
+        for (uint32_t m = 0; m < 5000; ++m) {
+            n36::Observation o = obs(shaft, m);
+            if (m >= 100 && m < 850) { o = need; o.at_ms = m; }          // the lock breaks after the first tracking pulse
+            b.observe(o); b.tick(m, sun(124));
+            if (b.motorOn() && m >= 820 && m < 850) shaft += .03f;      // the blind pulse moves the shaft 0.9 deg
+            if (m < 20) CHECK(m == 0 || b.motorOn());
+        }
+        CHECK(!isfinite(b.rateDegPerMs()) || b.rateDegPerMs() < .01f);  // the 20 ms tracking pulse moved nothing measurable
+        n36::Tracking t(c); t.arm(0); shaft = 120; float target = 120.9f;
+        for (uint32_t m = 0; m < 5000; ++m) {
+            n36::Observation o = obs(shaft, m);
+            if (m >= 100 && m < 850) { o = need; o.at_ms = m; }
+            if (m >= 2000) target = shaft + 2.0f;                         // the sun moves on: the next pulse starts
+            t.observe(o); t.tick(m, sun(target));
+            if (t.motorOn() && m >= 820 && m < 850) shaft += .03f;
+        }
+        CHECK(!isfinite(t.rateDegPerMs()) || t.rateDegPerMs() < .01f);
+    }
     // Without hold the budget stays per arm, and resolve_total changes nothing below it.
     n36::Policy q = latched(); q.resolve_pulses = 2; q.resolve_total = 5;
     n36::Tracking s(q); s.arm(0); s.observe(need); on = 0;
