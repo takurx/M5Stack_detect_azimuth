@@ -174,7 +174,7 @@ away.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `N36_HOLD_MS` | 5000 | While the angle is withheld and the sensor reports no fault, stay armed with the motor off for this long after the loss's blind pulses end, but never past the loss deadline below; a valid angle resumes tracking without B. After it the stop latches. 0 latches at once, as before |
+| `N36_HOLD_MS` | 5000 | While the angle is withheld and the sensor reports no fault, stay armed with the motor off for this long after the loss's blind pulses end, but never past the loss deadline below; a valid angle resumes tracking without B. After it the stop latches. 0 means no hold: the stop latches once any blind pulses (then counted per arm) are spent |
 | `N36_RESOLVE_PULSES` | 10 | Blind forward pulses per loss of the angle while the sensor reports NEED MOTION and no fault. 0 means the shaft never moves without a valid angle, as before |
 | `N36_RESOLVE_TOTAL` | 30 | The most blind pulses one press of B may ever give |
 | `N36_RESOLVE_PULSE_MS` | 100 | Length of one blind pulse, 1 to 200 ms |
@@ -186,8 +186,12 @@ alternate: 14.0 s with the defaults (10 x (100 + 800) ms + 5000 ms), and `N36_HO
 `N36_RESOLVE_PULSES=0`. When the blind pulses run back to back the hold after the last pulse
 and its gap is the full `N36_HOLD_MS`; when other readings delay the pulses, the deadline wins.
 
-To get exactly the earlier behaviour, build with
-`-D N36_HOLD_MS=0 -D N36_RESOLVE_PULSES=0`.
+To get the earlier behaviour, build with
+`-D N36_HOLD_MS=0 -D N36_RESOLVE_PULSES=0`. One exception, at night or without sun
+data: with no angle from the start both stop, but the earlier build shows NEED MOTION,
+NO ABSOLUTE or TOO FAST and this one NIGHT or NO SUN DATA; and when the angle is lost
+during a tracking pulse or its 800 ms gap, the earlier build waits out the gap and
+resumes if the angle and the sun data both return, while this one stops at once.
 
 Never held, with any setting: a bus error, a sensor fault (degraded or bit
 fault), a sensor restart, PROBATION without an angle, NOT SCANNING, SENSOR
