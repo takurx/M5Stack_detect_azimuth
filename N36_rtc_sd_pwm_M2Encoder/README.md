@@ -213,13 +213,14 @@ A blind pulse never teaches the learned pulse length or shaft rate, since its
 start angle is unknown; it also drops a measurement still pending from the
 tracking pulse before it.
 
-The world-model and sketch tests cover hold, both budgets and the first angle
-by blind pulses. They reject the 13 mutants of them in `test/run_world.py` (the
-names starting with `resolve_`, `hold_`, `loss_` and `blind_`), and four sketch
-builds with `N36_HOLD_MS` 0 or 1, motor off and on, must fail: there the tracker
-latches without a hold. The sensor model is a status
-flag that clears after a set travel; it is not the sensor firmware, and nothing
-here was run on hardware.
+The world-model and sketch tests cover hold, both budgets, the first angle by
+blind pulses, resume without B from inside the hold after the blind pulses have
+ended, and a tracking pulse that loses the lock. They reject the 15 mutants of
+them in `test/run_world.py` (the names starting with `resolve_`, `hold_`,
+`loss_` and `blind_`), and four sketch builds with `N36_HOLD_MS` 0 or 1, motor
+off and on, must fail: there the tracker latches without a hold. The sensor
+model is a status flag that clears after a set travel; it is not the sensor
+firmware, and nothing here was run on hardware.
 
 ## Pulse sizing, overshoot and settling
 
@@ -234,9 +235,12 @@ ALIGN MANUALLY. With a fast shaft the reachable accuracy is bounded by the
 minimum pulse times the loaded shaft speed, which must be measured on the
 installation.
 
-If the sensor loses lock during a pulse (NEED MOTION or a non-absolute sample)
-the pulse ends at once and the controller waits out the gap; an unusable
-reading after the gap still halts. Bus, firmware and scan-state errors halt
+If the sensor loses lock during a tracking pulse (NEED MOTION, NO ABSOLUTE or
+TOO FAST) the pulse ends at once and the controller waits out the 800 ms gap;
+only then may blind resolve pulses follow, if the budget allows. A tracking
+pulse is never continued as a blind pulse, and it does not count against the
+budget. Without blind pulses an unusable reading after the gap still halts, or
+is held. Bus, firmware and scan-state errors halt
 immediately as before.
 
 ## Flight log and task watchdog
@@ -312,7 +316,7 @@ on NEED MOTION after bounded motion and the 5 s hold), NACK/short-read
 recovery and jam/frozen register cases; unit cases add north wrap, stale data, night, STOP, no rearm,
 bad firmware/status/range, CRC corruption, origin adjustment, device TTL and
 expiry during the second read, and sun-table boundaries. ASan/UBSan check host runs.
-Twenty-nine separately compiled gate-removal mutants must fail at runtime, not merely
+Thirty-one separately compiled gate-removal mutants must fail at runtime, not merely
 fail compilation. `test/validation.json` records the observed result and source
 hashes. Model error/PWM timings are not hardware specifications, all-input
 proof, ESP32 instruction timing or sensor-firmware emulation.

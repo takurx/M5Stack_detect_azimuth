@@ -280,6 +280,41 @@ static void hold_tests() {
         }
         CHECK(!isfinite(t.rateDegPerMs()) || t.rateDegPerMs() < .01f);
     }
+    // A tracking pulse that loses the lock stops at once, whatever the budget: NEED MOTION at 10 ms into a 20 ms tracking
+    // pulse, sketch budget. Motor off at that tick, the pulse is not counted as blind, and the first blind pulse starts
+    // only after the gap and runs resolve_pulse_ms.
+    {
+        n36::Policy c = h; c.resolve_pulses = 10; c.resolve_total = 30; c.resolve_pulse_ms = 100;
+        n36::Tracking k(c); k.arm(0); uint32_t blind_at = 0, blind_off = 0; bool was = false;
+        for (uint32_t m = 0; m < 2000; ++m) {
+            n36::Observation o = obs(120, m); if (m >= 10) { o = need; o.at_ms = m; }
+            k.observe(o); k.tick(m, sun(121));
+            if (m < 10) CHECK(k.motorOn() && k.pulseLengthMs() == c.min_pulse_ms); // a 20 ms tracking pulse
+            if (m == 10) CHECK(!k.motorOn() && k.armed() && k.reason() == n36::Reason::Cooldown && k.resolvePulsesThisArm() == 0);
+            if (k.motorOn() && !was && m > 0 && !blind_at) blind_at = m;
+            if (!k.motorOn() && was && m > 10 && !blind_off) blind_off = m;
+            was = k.motorOn();
+        }
+        CHECK(blind_at >= 10 + c.gap_ms && blind_at <= 10 + c.gap_ms + 1 && blind_off - blind_at == c.resolve_pulse_ms);
+    }
+    // Resume without B from inside the hold after the loss's blind pulses have ended: sketch budget and the default 5 s hold.
+    // The pulses end at 8.2 s, the hold runs from 9.0 s; the angle returns at 11.0 s (2 s into the hold) and tracking resumes.
+    {
+        n36::Policy c = h; c.resolve_pulses = 10; c.resolve_total = 30; c.resolve_pulse_ms = 100;
+        n36::Tracking k(c); k.arm(0); uint32_t last_off = 0, held_from = 0; bool was = false, resumed = false;
+        for (uint32_t m = 0; m < 11500; ++m) {
+            n36::Observation o = need; o.at_ms = m; if (m >= 11000) o = obs(120, m);
+            k.observe(o); k.tick(m, sun(121));
+            if (was && !k.motorOn() && m < 11000) last_off = m;
+            was = k.motorOn();
+            if (!held_from && k.holding()) held_from = m;
+            if (m == 10999) CHECK(k.armed() && k.holding() && !k.motorOn() && k.resolvePulsesThisArm() == 10);
+            if (m == 11000) CHECK(k.armed() && !k.holding() && k.motorOn() && k.resolvePulsesUsed() == 0); // resumed, no B
+            if (m > 11000 && k.motorOn()) resumed = true;
+            if (m >= 11000) CHECK(k.armed());
+        }
+        CHECK(last_off == 8200 && held_from == 9000 && resumed);
+    }
     // Without hold the budget stays per arm, and resolve_total changes nothing below it.
     n36::Policy q = latched(); q.resolve_pulses = 2; q.resolve_total = 5;
     n36::Tracking s(q); s.arm(0); s.observe(need); on = 0;

@@ -101,8 +101,9 @@ public:
             if (!in_loss_) { in_loss_ = true; loss_since_ = now; }
             // The loss deadline: fixed when the loss starts, not moved by TOO FAST / NO ABSOLUTE / NEED MOTION alternation.
             if (policy_.hold_ms && now - loss_since_ >= lossSpan()) { halt(observation_.error, now); return; }
-            // Bounded blind resolve: only NEED MOTION, only without a sensor fault, only within budget.
-            if (observed_ && observation_.error == Reason::NeedMotion && !observation_.degraded &&
+            // Bounded blind resolve: only NEED MOTION, only without a sensor fault, only within budget. A tracking pulse that
+            // loses the lock is not continued as a blind one: it stops below at once, and blind pulses may follow its gap.
+            if (observed_ && observation_.error == Reason::NeedMotion && !observation_.degraded && (!on_ || blind_) &&
                 resolves_ < policy_.resolve_pulses && resolve_sum_ < resolveCap()) {
                 holding_ = false; // the hold starts after this loss's blind pulses, however the loss began (TOO FAST included)
                 if (on_ && now - pulse_at_ >= policy_.resolve_pulse_ms) { on_ = false; blind_ = false; stopped_at_ = now; gap_ = true; ++resolves_; ++resolve_sum_; }

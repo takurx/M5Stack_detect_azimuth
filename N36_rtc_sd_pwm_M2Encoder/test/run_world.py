@@ -64,6 +64,8 @@ mutants = {
     "loss_deadline_removed": ("Tracking.h", "if (policy_.hold_ms && now - loss_since_ >= lossSpan())", "if (false)"),
     "blind_pulse_teaches_rate": ("Tracking.h", "measure_pending_ = !untaught_;", "measure_pending_ = true;"),
     "blind_keeps_stale_measurement": ("Tracking.h", "measure_pending_ = false; // blind motion", "// blind motion"),
+    "blind_continues_tracking_pulse": ("Tracking.h", "!observation_.degraded && (!on_ || blind_) &&", "!observation_.degraded &&"),
+    "hold_after_blind_pulses_needs_b": ("Tracking.h", "        holding_ = false; in_loss_ = false;\n", "        if (holding_ && resolves_) { halt(Reason::NeedMotion, now); return; }\n        holding_ = false; in_loss_ = false;\n"),
     "resolve_cut_pulse_uncounted": ("Tracking.h", "if (blind_) { blind_ = false; ++resolves_; ++resolve_sum_; } else measure_pending_ = true;", "blind_ = false; measure_pending_ = true;"),
     "scan_receipt_result_ignored": ("ScanControl.h", "r.command_result == m2enc::M2_OK", "true"),
     "scan_retries_forever": ("ScanControl.h", "!retried_ && e.retry()", "e.retry()"),
