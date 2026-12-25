@@ -216,14 +216,16 @@ a guess until the loaded shaft speed is measured. Then size them together:
 A blind pulse that the sensor cuts short with TOO FAST (the shaft outran the
 scan) is stopped at once and still counts against both budgets, so a shaft too
 fast for the scan gets at most `N36_RESOLVE_PULSES` short blind pulses per loss.
-A blind pulse never teaches the learned pulse length or shaft rate, since its
-start angle is unknown; it also drops a measurement still pending from the
+A pulse that began blind never teaches the learned pulse length or shaft rate,
+since its start angle is unknown, however it ends: at length, cut short, stopped
+when the angle appears, or with the angle appearing and lost again in the same
+pulse; it also drops a measurement still pending from the
 tracking pulse before it.
 
 The world-model and sketch tests cover hold, both budgets, the first angle by
 blind pulses, resume without B from inside the hold after the blind pulses have
 ended, a tracking pulse that loses the lock, and night or no sun data without an
-angle. They reject the 16 mutants of
+angle. They reject the 17 mutants of
 them in `test/run_world.py` (the names starting with `resolve_`, `hold_`,
 `loss_` and `blind_`), and four sketch builds with `N36_HOLD_MS` 0 or 1, motor
 off and on, must fail: there the tracker latches without a hold. The sensor
@@ -324,7 +326,7 @@ on NEED MOTION after bounded motion and the 5 s hold), NACK/short-read
 recovery and jam/frozen register cases; unit cases add north wrap, stale data, night, STOP, no rearm,
 bad firmware/status/range, CRC corruption, origin adjustment, device TTL and
 expiry during the second read, and sun-table boundaries. ASan/UBSan check host runs.
-Thirty-two separately compiled gate-removal mutants must fail at runtime, not merely
+Thirty-three separately compiled gate-removal mutants must fail at runtime, not merely
 fail compilation. `test/validation.json` records the observed result and source
 hashes. Model error/PWM timings are not hardware specifications, all-input
 proof, ESP32 instruction timing or sensor-firmware emulation.

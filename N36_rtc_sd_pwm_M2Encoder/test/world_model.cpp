@@ -280,6 +280,36 @@ static void hold_tests() {
         }
         CHECK(!isfinite(t.rateDegPerMs()) || t.rateDegPerMs() < .01f);
     }
+    // A pulse that began blind teaches nothing however it ends, also when the angle appears during it and the lock is lost
+    // again within the same pulse. (d) TOO FAST right after the angle appeared, then the angle back: the first tracking
+    // pulse keeps min_pulse_ms. (e) The same with NEED MOTION. (f) A tracking pulse from 118 deg loses the lock; a blind
+    // pulse, the angle (120 deg) during it, the lock lost again; then the angle back: no rate from the stale start angle.
+    {
+        n36::Policy c = h; c.resolve_pulses = 10; c.resolve_total = 30; c.resolve_pulse_ms = 100;
+        for (const n36::Observation& again : {fast, need}) {
+            n36::Tracking k(c); k.arm(0); uint32_t first_track = 0, len = 0;
+            for (uint32_t m = 1; m < 3000 && !first_track; ++m) {
+                n36::Observation o = need; o.at_ms = m;
+                if (m >= 11) o = obs(120, m);                               // the angle appears 10 ms into the blind pulse
+                if (m >= 13 && m < 1000) { o = again; o.at_ms = m; }        // and is lost again within the same pulse
+                const bool was = k.motorOn(); k.observe(o); k.tick(m, sun(121));
+                if (!was && k.motorOn() && k.reason() == n36::Reason::Tracking) { first_track = m; len = k.pulseLengthMs(); }
+            }
+            CHECK(first_track && len == c.min_pulse_ms && !isfinite(k.rateDegPerMs()));
+        }
+        n36::Tracking k(c); k.arm(0); uint32_t blind_at = 0, tracked = 0; bool prev = false;
+        for (uint32_t m = 1; m < 5000 && !tracked; ++m) {
+            n36::Observation o = obs(118, m);
+            if (m >= 10) { o = need; o.at_ms = m; }                         // lost during the first tracking pulse
+            if (blind_at && m >= blind_at + 10) o = obs(120, m);
+            if (blind_at && m >= blind_at + 12 && m < blind_at + 500) { o = need; o.at_ms = m; }
+            k.observe(o); k.tick(m, sun(121));
+            if (k.motorOn() && !prev && !blind_at && k.reason() == n36::Reason::NeedMotion) blind_at = m;
+            if (k.motorOn() && !prev && blind_at && k.reason() == n36::Reason::Tracking) tracked = m;
+            prev = k.motorOn();
+        }
+        CHECK(blind_at && tracked && k.pulseLengthMs() == c.min_pulse_ms && !isfinite(k.rateDegPerMs()));
+    }
     // A tracking pulse that loses the lock stops at once, whatever the budget: NEED MOTION at 10 ms into a 20 ms tracking
     // pulse, sketch budget. Motor off at that tick, the pulse is not counted as blind, and the first blind pulse starts
     // only after the gap and runs resolve_pulse_ms.

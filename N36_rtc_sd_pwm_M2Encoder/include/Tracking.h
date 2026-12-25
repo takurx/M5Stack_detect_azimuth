@@ -132,7 +132,8 @@ public:
             // so it teaches no rate.
             if (motion_only && on_) {
                 on_ = false; stopped_at_ = now; gap_ = true; reason_ = Reason::Cooldown;
-                if (blind_) { blind_ = false; ++resolves_; ++resolve_sum_; } else measure_pending_ = true;
+                // A pulse that began blind (blind_, or untaught_ once the angle appeared during it) never sets a measurement.
+                if (blind_) { blind_ = false; ++resolves_; ++resolve_sum_; } else if (!untaught_) measure_pending_ = true;
                 return;
             }
             if (settling && observed_ && motion_only) { reason_ = Reason::Cooldown; return; }
