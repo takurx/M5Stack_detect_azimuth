@@ -1,33 +1,40 @@
 {
   "result": "PASS",
-  "library_commit": "73d6df16cf9bb8336d8cef991799e35eaf54aee7",
+  "library_commit": "b0f9fc090717ce60a6398ac89280359b48dff5a7",
   "world": {
-    "world_scenarios": 14,
+    "world_scenarios": 17,
     "max_tracking_error_deg": 0.380005,
     "max_pulse_ms": 200,
-    "checks": 2220143,
+    "checks": 2430759,
     "physical_proven": false
   },
   "sketch": [
     {
-      "sketch_checks": 29730,
+      "sketch_checks": 29758,
       "motor_enabled_in_stub": false,
       "scan_profile_in_build": false,
       "max_pulse_ms": 0,
       "esp32_emulated": false
     },
     {
-      "sketch_checks": 29730,
+      "sketch_checks": 29758,
       "motor_enabled_in_stub": true,
       "scan_profile_in_build": false,
       "max_pulse_ms": 200,
       "esp32_emulated": false
     },
     {
-      "sketch_checks": 29731,
+      "sketch_checks": 29759,
       "motor_enabled_in_stub": false,
       "scan_profile_in_build": true,
       "max_pulse_ms": 0,
+      "esp32_emulated": false
+    },
+    {
+      "sketch_checks": 29758,
+      "motor_enabled_in_stub": true,
+      "scan_profile_in_build": false,
+      "max_pulse_ms": 200,
       "esp32_emulated": false
     }
   ],
@@ -46,30 +53,54 @@
     "oversized_sun_gap_accepted",
     "resolve_budget_unbounded",
     "resolve_ignores_sensor_fault",
+    "resolve_arm_cap_removed",
+    "resolve_refill_without_hold",
+    "hold_unbounded",
+    "hold_ignores_sensor_fault",
+    "hold_covers_every_error",
+    "hold_off_by_default",
+    "hold_spent_before_resolve",
+    "loss_deadline_removed",
+    "blind_pulse_teaches_rate",
+    "blind_keeps_stale_measurement",
+    "blind_continues_tracking_pulse",
+    "hold_after_blind_pulses_needs_b",
+    "blind_ignores_night_and_sun_data",
+    "blind_regained_then_lost_teaches",
+    "resolve_cut_pulse_uncounted",
     "scan_receipt_result_ignored",
-    "scan_retries_forever"
+    "scan_retries_forever",
+    "scanning_read_as_stopped",
+    "too_fast_ignored",
+    "probation_withholds_valid_angle"
+  ],
+  "sketch_build_variants_rejected": [
+    "N36_HOLD_MS=0 motor=0: latched>=last_off+800+1000",
+    "N36_HOLD_MS=0 motor=1: latched>=last_off+800+1000",
+    "N36_HOLD_MS=1 motor=0: latched>=last_off+800+1000",
+    "N36_HOLD_MS=1 motor=1: latched>=last_off+800+1000"
   ],
   "hardware_tested": false,
   "sensor_firmware_emulated": false,
-  "host_compiler": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "host_compiler": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
   "source_sha256": {
-    "include/EncoderInput.h": "5235a0d216228a125237186234bd174dd686e089c3e7c78a168622f1ea454a9b",
-    "include/FlightLog.h": "217ea4dd10a51a576e1cefc18ff45e60f780b37c42fb035460a8907ad3280e61",
+    "include/EncoderInput.h": "f25645f72d86e5a8a095375b2944801fd126b84b0926aecdd3eb85a002d9491d",
+    "include/FlightLog.h": "57626b9733a8a4c58667c42186c1a39ebc217cea2716fcb508dd617832cac0f8",
     "include/ScanControl.h": "39385fd99e19a1be5f6c4a9b337c5630c5971d07931c3db19ab2d569cda5d991",
     "include/SunTable.h": "fc575d2ff50bf439c4a695babb8a51197a85004ce318d6d0e8418986f4ce97f8",
-    "include/Tracking.h": "8a6fa970405c061d90520daaff5f82e9e650792daf3056cdca733218e8984559",
-    "platformio.ini": "016838a9ad3396c085e470f2a0a618b72acaa282f0d784f090c2e1297c9cf02b",
-    "src/main.cpp": "f3057b37c289977267dde86dd493b43810421b7bee58bfb005938bc535e0ebe2",
-    "test/run_world.py": "2ff08f321f58cb303ff974f51ad243b9ddbb7cb029b911fc03080e81c69c24bc",
-    "test/sketch_world.cpp": "c82663cff0429d085e08fb2a1912a2717ce628299eba72f9d8fe20ce931315f0",
+    "include/Tracking.h": "759f5188a82895fcf3cea98021dd854b84488620739ac64d57ad16ad5123c9bc",
+    "platformio.ini": "6abd5e76c0ff6835743ad54b224c422f54bbd7476181d4432d18d4a73241e94d",
+    "src/main.cpp": "b485b5190091d93f0fa82ed2bcbebb1efcd4a3b90208b6e7945718023467ea3a",
+    "test/run_world.py": "fc9ef719520e51ce352c9d35c8778333fc1f12e08082b53b6980f0321ee41eb6",
+    "test/sketch_world.cpp": "657928ac24364c9f33ee9fbad9f9d9c8c3827e36dbbacde69d6fe5f498bfed44",
     "test/stubs/Adafruit_BNO055.h": "8e3ed1e1a03dcb469d91c59e1db45211b3c48550a14433227538fe2d85795153",
     "test/stubs/Arduino.h": "e5b807dd0a42c9df8c708dac6bacf6ecfa24987c16943c01a5a6e5befa71e51a",
     "test/stubs/M5Stack.h": "0de6bbcd7a6dc17489360cff4588d6fe3cf14cecd8689896e6b47e11f7993949",
     "test/stubs/RTClib.h": "cc7140992fd3386104184fd1001948520a5651fca2aea710526b9d0ae94db58f",
-    "test/stubs/SensorFrame.h": "23f59dcf7c07db50305a5b126c25bef175cb02040698d7e22bbc28fdc13a9273",
-    "test/stubs/Wire.h": "693dfcb0c4c60a5b76a98e20bafe7050739283bdec87a9b6d0bfb12744e707e8",
+    "test/stubs/SensorFrame.h": "0022ba04a69327b01387f54e2ca41bc5e63e3af4dea6ec116958beefb026d3a7",
+    "test/stubs/Wire.h": "a984b2479ca0829fddf87930539317185329a452acc226c2fbcc031876b74a04",
     "test/stubs/esp_system.h": "5878b2c3e5cc20258320c8aab4c290c27c1825d2005c3f8c2567656f046764d7",
     "test/stubs/esp_task_wdt.h": "e658b0cef967ee094c5535f513d7df0fd5f4f11a688c2b8aee2ff6fbd061dfaf",
-    "test/world_model.cpp": "7b49b3ebd256c1cdb2f35dcbe96f5b7195210e2c6e924c453f24c6f2c4dabc8a"
+    "test/world_model.cpp": "67770428766942fbaa7136a2121827da4bb7958322914b995b80f8e028fa437d"
   }
 }

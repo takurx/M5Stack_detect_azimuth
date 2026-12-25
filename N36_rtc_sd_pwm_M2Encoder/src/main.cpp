@@ -38,9 +38,43 @@
 #ifndef N36_SCAN_INVERTED
 #define N36_SCAN_INVERTED 0
 #endif
+// The sensor refuses FIXED outside its software argument limits (M2Encoder docs/protocol.md, "Commands") with
+// M2_RANGE, and the scan stays stopped. Catch that at build time: 1 to 1000 ms period, settling and blanking
+// 10 to 10000 us each, 2 to 32 stable reads, and 10 x (settling + blanking) <= period.
+static_assert(N36_SCAN_PERIOD_US == 0 ||
+              (N36_SCAN_PERIOD_US >= 1000 && N36_SCAN_PERIOD_US <= 1000000 &&
+               N36_SCAN_SETTLE_US >= 10 && N36_SCAN_SETTLE_US <= 10000 &&
+               N36_SCAN_BLANK_US >= 10 && N36_SCAN_BLANK_US <= 10000 &&
+               N36_SCAN_STABLE_READS >= 2 && N36_SCAN_STABLE_READS <= 32 &&
+               10UL * (N36_SCAN_SETTLE_US + N36_SCAN_BLANK_US) <= N36_SCAN_PERIOD_US),
+              "scan profile outside the sensor's FIXED limits: 10 x (settle + blank) must not exceed the period");
+// Blind forward pulses while the sensor needs motion before it can report an angle. 10 x 100 ms per loss and
+// 30 per arm by default: one second of motor per loss, about 0.4 to 1.2 deg at the modelled shaft speeds,
+// inside the default N36_WAIT_DEG. 0 disables blind motion. Only with the two motor flags set, and only after B.
 #ifndef N36_RESOLVE_PULSES
-#define N36_RESOLVE_PULSES 0
+#define N36_RESOLVE_PULSES 10
 #endif
+// Hold instead of halt: 5 s by default, counted after the loss's blind pulses; a loss latches by
+// N36_RESOLVE_PULSES x (N36_RESOLVE_PULSE_MS + 800 ms gap) + N36_HOLD_MS. 0 latches every stop until B, as before.
+// See README, "Hold and resolve budget".
+#ifndef N36_HOLD_MS
+#define N36_HOLD_MS 5000
+#endif
+#ifndef N36_RESOLVE_TOTAL
+#define N36_RESOLVE_TOTAL 30
+#endif
+#ifndef N36_RESOLVE_PULSE_MS
+#define N36_RESOLVE_PULSE_MS 100
+#endif
+// Overshoot the one-way drive may wait out. Blind resolve travel lands ahead of the sun, so size it to cover that travel.
+#ifndef N36_WAIT_DEG
+#define N36_WAIT_DEG 2.0f
+#endif
+static_assert(N36_RESOLVE_PULSE_MS >= 1 && N36_RESOLVE_PULSE_MS <= 200, "resolve pulse must be 1..200 ms");
+static_assert(N36_RESOLVE_PULSES >= 0 && N36_RESOLVE_PULSES <= 255, "resolve pulses per loss must be 0..255");
+static_assert(N36_RESOLVE_TOTAL >= 0 && N36_RESOLVE_TOTAL <= 65535, "resolve pulses per arm must be 0..65535");
+static_assert(N36_HOLD_MS >= 0 && N36_HOLD_MS <= 600000, "hold must be 0..600000 ms");
+static_assert(N36_WAIT_DEG >= 0.0f && N36_WAIT_DEG <= 30.0f, "wait must be 0..30 deg");
 // Task watchdog: if loop() stops running for this long the ESP32 panics and reboots; the reboot
 // leaves GPIO 5 unconfigured (no LEDC output) and setup() drives it LOW first. Software only.
 #ifndef N36_WDT_S
@@ -51,7 +85,10 @@ static constexpr bool motor_enabled = N36_ENABLE_MOTOR && N36_ALIGNMENT_CONFIRME
 RTC_PCF8563 rtc;
 Adafruit_BNO055 bno(55, 0x28);
 m2enc::M2Encoder encoder;
-n36::Policy policy_with_resolve() { n36::Policy p; p.resolve_pulses = N36_RESOLVE_PULSES; return p; }
+n36::Policy policy_with_resolve() {
+    n36::Policy p; p.resolve_pulses = N36_RESOLVE_PULSES; p.resolve_pulse_ms = N36_RESOLVE_PULSE_MS;
+    p.resolve_total = N36_RESOLVE_TOTAL; p.hold_ms = N36_HOLD_MS; p.wait_deg = N36_WAIT_DEG; return p;
+}
 n36::Tracking tracker(policy_with_resolve());
 static n36::ScanProfile scanProfile() {
     n36::ScanProfile p; p.period_us = N36_SCAN_PERIOD_US; p.settle_us = N36_SCAN_SETTLE_US; p.blank_us = N36_SCAN_BLANK_US;
@@ -79,7 +116,9 @@ static void serviceDiagnostics(uint32_t now) {
     diag_at = now;
     m2enc::BoardDiagnostic d; diag_ok = encoder.readBoardDiagnostic(d) == m2enc::Ok && d.valid;
     if (diag_ok) { diag_reset_cause = d.reset_cause; diag_fault_count = d.fault_count; }
-    m2enc::Quality q; quality_ok = encoder.readQuality(q) == m2enc::Ok;
+    // The sensor fills the dead/suspect masks only when a CAPTURE completes, and N36 never sends CAPTURE.
+    // Without a completed capture the counts are unknown, not zero.
+    m2enc::Quality q; quality_ok = encoder.readQuality(q) == m2enc::Ok && q.complete && q.capture_id != 0;
     if (quality_ok) { dead_sensors = popcount10(q.dead_mask); suspect_sensors = popcount10(q.suspect_mask); }
 }
 static void stop() { tracker.stop(millis()); output(); }
@@ -155,7 +194,7 @@ void loop() {
         n36::LogRow row; row.ms = now; row.utc = utc; row.angle = observation.degrees; row.valid = observation.valid;
         row.reason = uint8_t(tracker.reason()); row.target = target.azimuth; row.pwm = motor_enabled && tracker.motorOn();
         row.pulse_ms = uint16_t(tracker.pulseLengthMs()); row.rate = tracker.rateDegPerMs(); row.resolves = tracker.resolvePulsesUsed();
-        row.reset_cause = diag_reset_cause; row.fault = diag_fault_count; row.dead = uint8_t(dead_sensors);
+        row.reset_cause = diag_reset_cause; row.fault = diag_fault_count; row.dead = quality_ok ? uint8_t(dead_sensors) : n36::LogRow::unknown;
         flight_log.record(row); logged_reason = tracker.reason();
     }
     if (tracker.motorOn()) return; // Do not hide an SD/LCD/BNO stall inside PWM.
@@ -186,7 +225,8 @@ void loop() {
         M5.Lcd.printf("%-22s\n", n36::name(tracker.reason()));
         M5.Lcd.printf("M2: %7.2f %s   \n", observation.degrees, observation.valid ? "valid" : "INVALID");
         M5.Lcd.printf("Service: %s %s     \n", observation.degraded ? "yes" : "no", scan_starter.active() || scan_starter.state() == n36::ScanStarter::Failed ? scan_starter.name() : "");
-        if (diag_ok || quality_ok) M5.Lcd.printf("Diag rc=%02x f=%u dead=%u sus=%u \n", diag_reset_cause, diag_fault_count, dead_sensors, suspect_sensors);
+        if (quality_ok) M5.Lcd.printf("Diag rc=%02x f=%u dead=%u sus=%u \n", diag_reset_cause, diag_fault_count, dead_sensors, suspect_sensors);
+        else if (diag_ok) M5.Lcd.printf("Diag rc=%02x f=%u dead=- sus=- \n", diag_reset_cause, diag_fault_count);
         else M5.Lcd.println("Diag: -                 ");
         M5.Lcd.printf("Sun: %7.2f %s   \n", target.azimuth, target.valid ? "valid" : "INVALID");
         M5.Lcd.printf("BNO: %7.2f (%u/%u)   \n", imu_heading, imu_sys, imu_mag);

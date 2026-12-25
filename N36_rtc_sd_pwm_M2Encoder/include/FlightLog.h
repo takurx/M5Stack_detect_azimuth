@@ -10,6 +10,7 @@ namespace n36 {
 struct LogRow {
     uint32_t ms = 0, utc = 0; float angle = NAN, target = NAN, rate = NAN;
     uint8_t reason = 0, valid = 0, pwm = 0, resolves = 0, reset_cause = 0, dead = 0; uint16_t fault = 0, pulse_ms = 0;
+    static constexpr uint8_t unknown = 0xff; // dead count without a completed capture: written as an empty field
 };
 template<class FileT, unsigned N = 48> class FlightLog {
     LogRow rows_[N]; unsigned head_ = 0, count_ = 0; uint32_t dropped_ = 0, written_ = 0;
@@ -27,9 +28,11 @@ public:
         char line[160];
         while (count_ && limit--) {
             const LogRow& r = rows_[head_];
-            snprintf(line, sizeof line, "%lu,%lu,%.2f,%u,%s,%.2f,%u,%u,%.5f,%u,%u,%u,%u\n",
+            char dead[4] = "";
+            if (r.dead != LogRow::unknown) snprintf(dead, sizeof dead, "%u", r.dead);
+            snprintf(line, sizeof line, "%lu,%lu,%.2f,%u,%s,%.2f,%u,%u,%.5f,%u,%u,%u,%s\n",
                      (unsigned long)r.ms, (unsigned long)r.utc, (double)r.angle, r.valid, name(Reason(r.reason)), (double)r.target,
-                     r.pwm, r.pulse_ms, (double)r.rate, r.resolves, r.reset_cause, r.fault, r.dead);
+                     r.pwm, r.pulse_ms, (double)r.rate, r.resolves, r.reset_cause, r.fault, dead);
             f.print(line); ++written_;
             head_ = (head_ + 1) % N; --count_;
         }

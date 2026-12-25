@@ -17,6 +17,8 @@ static n36::Observation obs(float angle, uint32_t now) {
 static n36::SunTarget sun(float angle, float altitude = 30) {
     n36::SunTarget s; s.azimuth = angle; s.elevation = altitude; s.valid = true; return s;
 }
+// Every stop latched until B, as N36 did before hold became the default.
+static n36::Policy latched() { n36::Policy p; p.hold_ms = 0; return p; }
 static void adapter_tests() {
     TwoWire bus; m2enc::M2Encoder encoder(bus); registers(bus,120);
     CHECK(encoder.begin()==m2enc::Ok);
@@ -28,7 +30,7 @@ static void adapter_tests() {
         registers(bus,120); bus.status[24]=version;
         CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::Firmware);
     }
-    for(uint8_t flag : {uint8_t(m2enc::Probation),uint8_t(m2enc::ConfigurationError),uint8_t(m2enc::NeedMotion)}) {
+    for(uint8_t flag : {uint8_t(m2enc::ConfigurationError),uint8_t(m2enc::NeedMotion)}) {
         registers(bus,120); bus.status[7]|=flag; CHECK(!n36::readEncoder(encoder,0,0).valid);
     }
     // The sensor's own states are named, not folded into BUS ERROR.
@@ -37,10 +39,31 @@ static void adapter_tests() {
     registers(bus,120); bus.status[7]|=m2enc::NeedMotion|m2enc::Degraded; o=n36::readEncoder(encoder,0,0);
     CHECK(!o.valid && o.error==n36::Reason::NeedMotion && o.degraded);
     registers(bus,120); bus.status[7]|=m2enc::TooFast|m2enc::NeedMotion; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::TooFast);
-    registers(bus,120); bus.status[7]|=m2enc::Probation; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::Probation);
+    // Probation with the sensor's valid bit: the sensor calls the angle confirmed, so it is used (M2Encoder 0.4.0).
+    registers(bus,120); bus.status[7]|=m2enc::Probation; o=n36::readEncoder(encoder,0,2);
+    CHECK(o.valid && fabs(o.degrees-122)<.001 && o.error==n36::Reason::Ok);
+    // Probation without an angle and without NeedMotion is named.
+    registers(bus,120); bus.status[7]|=m2enc::Probation; bus.status[25]&=uint8_t(~1u);
+    CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::Probation);
     registers(bus,120); bus.status[7]|=m2enc::ConfigurationError; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::SensorConfig);
     registers(bus,120); bus.status[6]=3; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NotScanning);
     registers(bus,120); bus.status[25]&=~2; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NotScanning);
+    // A running sensor without a lock, as the board reports it: state 0 or 1, never NOT SCANNING.
+    for(uint8_t state : {uint8_t(0),uint8_t(1)}) {
+        registers(bus,120); unlockedFrame(bus,state); o=n36::readEncoder(encoder,0,0);
+        CHECK(!o.valid && o.error==n36::Reason::NeedMotion && !o.degraded);
+    }
+    // TooFast arrives with state 1 and NeedMotion; it is named, also while the wiring check is open.
+    registers(bus,120); unlockedFrame(bus,1,m2enc::TooFast); CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::TooFast);
+    registers(bus,120); unlockedFrame(bus,1,m2enc::TooFast|m2enc::Probation); CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::TooFast);
+    // Probation without an angle: the board asks for travel (NeedMotion), which is what withholds the angle.
+    registers(bus,120); unlockedFrame(bus,1,m2enc::Probation); CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NeedMotion);
+    // A running state without a lock and without a reason flag is not absolute; an unknown state is never NOT SCANNING.
+    for(uint8_t state : {uint8_t(1),uint8_t(4)}) {
+        registers(bus,120); unlockedFrame(bus,state); bus.status[7]&=uint8_t(~m2enc::NeedMotion);
+        CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NotAbsolute);
+    }
+    registers(bus,120); unlockedFrame(bus,3); CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::NotScanning);
     registers(bus,120); bus.nack=true; CHECK(n36::readEncoder(encoder,0,0).error==n36::Reason::BusError);
     for(uint16_t cell : {uint16_t(1800),uint16_t(65535)}) {
         registers(bus,120); m2enc::em_p16(bus.status.data()+8,cell);
@@ -122,9 +145,13 @@ static void controller_tests() {
 }
 static void resolve_tests() {
     n36::Observation need; need.error = n36::Reason::NeedMotion;
-    n36::Tracking off; off.arm(0); off.observe(need); off.tick(0, sun(121));
-    CHECK(!off.motorOn() && !off.armed() && off.reason() == n36::Reason::NeedMotion); // default: no blind motion
-    n36::Policy p; p.resolve_pulses = 2; n36::Tracking t(p); t.arm(0); t.observe(need);
+    n36::Tracking off(latched()); off.arm(0); off.observe(need); off.tick(0, sun(121));
+    CHECK(!off.motorOn() && !off.armed() && off.reason() == n36::Reason::NeedMotion); // no resolve budget: no blind motion
+    n36::Tracking def; def.arm(0); def.observe(need); def.tick(0, sun(121));
+    CHECK(!def.motorOn() && def.armed() && def.holding() && def.reason() == n36::Reason::NeedMotion); // default: held, and still no blind motion
+    def.tick(4999, sun(121)); CHECK(def.armed() && !def.motorOn());
+    def.tick(5000, sun(121)); CHECK(!def.armed() && def.reason() == n36::Reason::NeedMotion); // default hold is 5 s
+    n36::Policy p = latched(); p.resolve_pulses = 2; n36::Tracking t(p); t.arm(0); t.observe(need);
     unsigned on = 0;
     for (uint32_t ms = 0; ms <= 3000; ++ms) { t.tick(ms, sun(121)); if (t.motorOn()) ++on; }
     CHECK(on == 200 && !t.armed() && t.reason() == n36::Reason::NeedMotion && t.resolvePulsesUsed() == 2); // 2 x 100 ms, then halt
@@ -136,13 +163,238 @@ static void resolve_tests() {
     resolved.observe(obs(120, 900)); resolved.tick(900, sun(121)); CHECK(resolved.motorOn() && resolved.reason() == n36::Reason::Tracking);
     resolved.arm(3000); CHECK(resolved.resolvePulsesUsed() <= 2); // budget is per arm
 }
+static void hold_tests() {
+    n36::Observation need; need.error = n36::Reason::NeedMotion;
+    n36::Observation fast; fast.error = n36::Reason::TooFast;
+    n36::Policy h; CHECK(h.hold_ms == 5000); // the default policy holds
+    // A withheld angle without a fault: armed, motor off, the sensor's reason shown; a valid angle resumes without B.
+    n36::Tracking t(h); t.arm(0); t.observe(obs(120, 0)); t.tick(0, sun(121)); CHECK(t.motorOn());
+    t.observe(fast); t.tick(10, sun(121)); CHECK(!t.motorOn() && t.armed() && t.reason() == n36::Reason::Cooldown); // mid-pulse: off at once
+    t.tick(900, sun(121)); CHECK(!t.motorOn() && t.armed() && t.holding() && t.reason() == n36::Reason::TooFast);
+    t.tick(4000, sun(121)); CHECK(!t.motorOn() && t.armed());
+    t.observe(obs(120.2f, 4100)); t.tick(4100, sun(121)); CHECK(t.armed() && !t.holding() && t.motorOn());
+    // The hold is bounded: still withheld after hold_ms, the stop latches as before.
+    n36::Tracking b(h); b.arm(0); b.observe(need); b.tick(0, sun(121)); CHECK(b.armed() && b.holding() && !b.motorOn());
+    b.tick(4999, sun(121)); CHECK(b.armed());
+    b.tick(5000, sun(121)); CHECK(!b.armed() && b.reason() == n36::Reason::NeedMotion);
+    b.observe(obs(120, 5001)); b.tick(5001, sun(121)); CHECK(!b.armed() && !b.motorOn()); // latched: B is needed
+    // Never held: a sensor fault, a bus error, probation, a restart.
+    n36::Observation bad = need; bad.degraded = true;
+    n36::Tracking f(h); f.arm(0); f.observe(bad); f.tick(0, sun(121)); CHECK(!f.armed());
+    for (n36::Reason r : {n36::Reason::BusError, n36::Reason::Probation, n36::Reason::Restarted, n36::Reason::NotScanning,
+                          n36::Reason::SensorConfig, n36::Reason::Firmware, n36::Reason::Stale}) {
+        n36::Observation o; o.error = r; n36::Tracking x(h); x.arm(0); x.observe(o); x.tick(0, sun(121)); CHECK(!x.armed() && !x.holding());
+    }
+    // Night, stall and alignment are judged on a valid angle and still latch.
+    n36::Tracking n(h); n.arm(0); n.observe(obs(120, 0)); n.tick(0, sun(121, -1)); CHECK(!n.armed() && n.reason() == n36::Reason::Night);
+    // Resolve budget per loss of the angle, capped per arm. 2 pulses per loss, 5 per arm.
+    n36::Policy p = h; p.resolve_pulses = 2; p.resolve_total = 5; p.hold_ms = 60000;
+    n36::Tracking r(p); r.arm(0); uint32_t ms = 0; unsigned on = 0;
+    auto run = [&](const n36::Observation& o, uint32_t span) { for (uint32_t e = ms + span; ms < e; ++ms) { n36::Observation c = o; c.at_ms = ms; r.observe(c); r.tick(ms, sun(121)); if (r.motorOn()) ++on; } };
+    run(need, 4000); CHECK(on == 200 && r.armed() && r.resolvePulsesUsed() == 2 && r.resolvePulsesThisArm() == 2); // one loss: 2 pulses, then hold
+    run(obs(121, 0), 10); CHECK(r.armed() && r.resolvePulsesUsed() == 0);                                         // a valid angle refills
+    on = 0; run(need, 4000); CHECK(on == 200 && r.resolvePulsesThisArm() == 4);
+    run(obs(121, 0), 10);
+    on = 0; run(need, 4000); CHECK(on == 100 && r.resolvePulsesThisArm() == 5 && r.armed());                      // the arm's cap: one pulse left
+    run(obs(121, 0), 10);
+    on = 0; run(need, 4000); CHECK(on == 0 && r.resolvePulsesThisArm() == 5);                                     // none left
+    // A blind pulse cut short by TOO FAST (the shaft outran the scan) still uses up one of the budget.
+    {
+        n36::Policy c = h; c.resolve_pulses = 2; c.resolve_total = 5; c.hold_ms = 60000;
+        n36::Tracking k(c); k.arm(0); unsigned started = 0; bool was = false;
+        for (uint32_t m = 0; m < 6000; ++m) {
+            n36::Observation o = (k.motorOn() && m % 50 == 0) ? fast : need; // every blind pulse is cut at the next poll
+            o.at_ms = m; k.observe(o); k.tick(m, sun(121));
+            if (k.motorOn() && !was) ++started; was = k.motorOn();
+        }
+        CHECK(started == 2 && k.resolvePulsesUsed() == 2 && k.resolvePulsesThisArm() == 2 && k.armed() && k.holding());
+    }
+    // A loss that starts with a short TOO FAST and then needs motion: the hold counts from the end of the blind pulses,
+    // so the loss gets the full hold after its last pulse, and it still latches by the loss deadline.
+    {
+        n36::Policy c = h; c.resolve_pulses = 2; c.resolve_total = 5; // hold_ms stays at the default
+        const uint32_t deadline = 2 * (c.resolve_pulse_ms + c.gap_ms) + c.hold_ms;
+        n36::Tracking k(c); k.arm(0); uint32_t last_off = 0, latched = 0; bool was = false;
+        for (uint32_t m = 0; m < 20000 && !latched; ++m) {
+            n36::Observation o = m < 250 ? fast : need; o.at_ms = m; k.observe(o); k.tick(m, sun(121));
+            if (was && !k.motorOn()) last_off = m;
+            was = k.motorOn();
+            if (!k.armed()) latched = m;
+        }
+        CHECK(k.resolvePulsesThisArm() == 2 && last_off > 250 && latched && k.reason() == n36::Reason::NeedMotion);
+        CHECK(latched - last_off >= c.hold_ms && latched <= deadline); // full hold after the last pulse, within the deadline
+    }
+    // One loss latches by a deadline fixed when it starts: resolve_pulses x (resolve_pulse_ms + gap_ms) + hold_ms, 14 s with
+    // the sketch defaults, however TOO FAST / NO ABSOLUTE / NEED MOTION alternate between the blind pulses.
+    {
+        n36::Policy c = h; c.resolve_pulses = 10; c.resolve_total = 30; c.resolve_pulse_ms = 100;
+        const uint32_t deadline = 10 * (100 + c.gap_ms) + c.hold_ms;
+        CHECK(deadline == 14000);
+        for (int pattern = 0; pattern < 4; ++pattern) {
+            n36::Tracking k(c); k.arm(0); uint32_t latched = 0;
+            for (uint32_t m = 0; m < 120000 && !latched; ++m) {
+                n36::Observation o = need;
+                if (pattern == 1) o = (m % 5000 < 4900) ? fast : need;                       // long TOO FAST, short NEED MOTION
+                if (pattern == 2) o.error = ((m / 900) % 2) ? n36::Reason::NotAbsolute : n36::Reason::NeedMotion;
+                if (pattern == 3) o = ((m / 1800) % 2) ? fast : need;
+                o.at_ms = m; if (m % 50 == 0) k.observe(o); k.tick(m, sun(121));
+                if (!k.armed()) latched = m;
+            }
+            CHECK(latched && latched <= deadline);
+            if (pattern == 0) CHECK(latched == deadline && k.resolvePulsesThisArm() == 10); // back to back: pulses, gap, full hold
+        }
+        // A loss with no blind pulses (TOO FAST throughout) is held for hold_ms only: the deadline is an upper bound, not the hold.
+        n36::Tracking f(c); f.arm(0); uint32_t latched = 0;
+        for (uint32_t m = 0; m < 20000 && !latched; ++m) { n36::Observation o = fast; o.at_ms = m; f.observe(o); f.tick(m, sun(121)); if (!f.armed()) latched = m; }
+        CHECK(latched == c.hold_ms && f.resolvePulsesThisArm() == 0);
+    }
+    // A blind pulse never teaches a rate or a pulse length: its start angle is unknown. (a) First angle during a blind pulse
+    // that the tracking branch then ends (pulse_start_deg_ is NAN): the pulse length must not double. (b) A tracking pulse
+    // cut by the lost lock leaves a measurement pending; the blind pulses that follow move the shaft, so that measurement
+    // is dropped and the stale start angle teaches nothing. (c) As (b), but the blind pulse is stopped at the target and the
+    // pending measurement would run at the next pulse start.
+    {
+        n36::Policy c = h; c.resolve_pulses = 2; c.resolve_total = 5;
+        n36::Tracking a(c); a.arm(0);
+        for (uint32_t m = 0; m <= 835; ++m) {                          // the blind pulse, its gap, and the next pulse's start
+            n36::Observation o = m < 30 ? need : obs(120.1f, m); if (m < 30) o.at_ms = m;
+            a.observe(o); a.tick(m, sun(121));
+        }
+        CHECK(a.motorOn() && a.pulseLengthMs() == c.min_pulse_ms && !isfinite(a.rateDegPerMs()));
+        n36::Tracking b(c); b.arm(0); float shaft = 120;
+        for (uint32_t m = 0; m < 5000; ++m) {
+            n36::Observation o = obs(shaft, m);
+            if (m >= 100 && m < 850) { o = need; o.at_ms = m; }          // the lock breaks after the first tracking pulse
+            b.observe(o); b.tick(m, sun(124));
+            if (b.motorOn() && m >= 820 && m < 850) shaft += .03f;      // the blind pulse moves the shaft 0.9 deg
+            if (m < 20) CHECK(m == 0 || b.motorOn());
+        }
+        CHECK(!isfinite(b.rateDegPerMs()) || b.rateDegPerMs() < .01f);  // the 20 ms tracking pulse moved nothing measurable
+        n36::Tracking t(c); t.arm(0); shaft = 120; float target = 120.9f;
+        for (uint32_t m = 0; m < 5000; ++m) {
+            n36::Observation o = obs(shaft, m);
+            if (m >= 100 && m < 850) { o = need; o.at_ms = m; }
+            if (m >= 2000) target = shaft + 2.0f;                         // the sun moves on: the next pulse starts
+            t.observe(o); t.tick(m, sun(target));
+            if (t.motorOn() && m >= 820 && m < 850) shaft += .03f;
+        }
+        CHECK(!isfinite(t.rateDegPerMs()) || t.rateDegPerMs() < .01f);
+    }
+    // A pulse that began blind teaches nothing however it ends, also when the angle appears during it and the lock is lost
+    // again within the same pulse. (d) TOO FAST right after the angle appeared, then the angle back: the first tracking
+    // pulse keeps min_pulse_ms. (e) The same with NEED MOTION. (f) A tracking pulse from 118 deg loses the lock; a blind
+    // pulse, the angle (120 deg) during it, the lock lost again; then the angle back: no rate from the stale start angle.
+    {
+        n36::Policy c = h; c.resolve_pulses = 10; c.resolve_total = 30; c.resolve_pulse_ms = 100;
+        for (const n36::Observation& again : {fast, need}) {
+            n36::Tracking k(c); k.arm(0); uint32_t first_track = 0, len = 0;
+            for (uint32_t m = 1; m < 3000 && !first_track; ++m) {
+                n36::Observation o = need; o.at_ms = m;
+                if (m >= 11) o = obs(120, m);                               // the angle appears 10 ms into the blind pulse
+                if (m >= 13 && m < 1000) { o = again; o.at_ms = m; }        // and is lost again within the same pulse
+                const bool was = k.motorOn(); k.observe(o); k.tick(m, sun(121));
+                if (!was && k.motorOn() && k.reason() == n36::Reason::Tracking) { first_track = m; len = k.pulseLengthMs(); }
+            }
+            CHECK(first_track && len == c.min_pulse_ms && !isfinite(k.rateDegPerMs()));
+        }
+        n36::Tracking k(c); k.arm(0); uint32_t blind_at = 0, tracked = 0; bool prev = false;
+        for (uint32_t m = 1; m < 5000 && !tracked; ++m) {
+            n36::Observation o = obs(118, m);
+            if (m >= 10) { o = need; o.at_ms = m; }                         // lost during the first tracking pulse
+            if (blind_at && m >= blind_at + 10) o = obs(120, m);
+            if (blind_at && m >= blind_at + 12 && m < blind_at + 500) { o = need; o.at_ms = m; }
+            k.observe(o); k.tick(m, sun(121));
+            if (k.motorOn() && !prev && !blind_at && k.reason() == n36::Reason::NeedMotion) blind_at = m;
+            if (k.motorOn() && !prev && blind_at && k.reason() == n36::Reason::Tracking) tracked = m;
+            prev = k.motorOn();
+        }
+        CHECK(blind_at && tracked && k.pulseLengthMs() == c.min_pulse_ms && !isfinite(k.rateDegPerMs()));
+    }
+    // A tracking pulse that loses the lock stops at once, whatever the budget: NEED MOTION at 10 ms into a 20 ms tracking
+    // pulse, sketch budget. Motor off at that tick, the pulse is not counted as blind, and the first blind pulse starts
+    // only after the gap and runs resolve_pulse_ms.
+    {
+        n36::Policy c = h; c.resolve_pulses = 10; c.resolve_total = 30; c.resolve_pulse_ms = 100;
+        n36::Tracking k(c); k.arm(0); uint32_t blind_at = 0, blind_off = 0; bool was = false;
+        for (uint32_t m = 0; m < 2000; ++m) {
+            n36::Observation o = obs(120, m); if (m >= 10) { o = need; o.at_ms = m; }
+            k.observe(o); k.tick(m, sun(121));
+            if (m < 10) CHECK(k.motorOn() && k.pulseLengthMs() == c.min_pulse_ms); // a 20 ms tracking pulse
+            if (m == 10) CHECK(!k.motorOn() && k.armed() && k.reason() == n36::Reason::Cooldown && k.resolvePulsesThisArm() == 0);
+            if (k.motorOn() && !was && m > 0 && !blind_at) blind_at = m;
+            if (!k.motorOn() && was && m > 10 && !blind_off) blind_off = m;
+            was = k.motorOn();
+        }
+        CHECK(blind_at >= 10 + c.gap_ms && blind_at <= 10 + c.gap_ms + 1 && blind_off - blind_at == c.resolve_pulse_ms);
+    }
+    // Resume without B from inside the hold after the loss's blind pulses have ended: sketch budget and the default 5 s hold.
+    // The pulses end at 8.2 s, the hold runs from 9.0 s; the angle returns at 11.0 s (2 s into the hold) and tracking resumes.
+    {
+        n36::Policy c = h; c.resolve_pulses = 10; c.resolve_total = 30; c.resolve_pulse_ms = 100;
+        n36::Tracking k(c); k.arm(0); uint32_t last_off = 0, held_from = 0; bool was = false, resumed = false;
+        for (uint32_t m = 0; m < 11500; ++m) {
+            n36::Observation o = need; o.at_ms = m; if (m >= 11000) o = obs(120, m);
+            k.observe(o); k.tick(m, sun(121));
+            if (was && !k.motorOn() && m < 11000) last_off = m;
+            was = k.motorOn();
+            if (!held_from && k.holding()) held_from = m;
+            if (m == 10999) CHECK(k.armed() && k.holding() && !k.motorOn() && k.resolvePulsesThisArm() == 10);
+            if (m == 11000) CHECK(k.armed() && !k.holding() && k.motorOn() && k.resolvePulsesUsed() == 0); // resumed, no B
+            if (m > 11000 && k.motorOn()) resumed = true;
+            if (m >= 11000) CHECK(k.armed());
+        }
+        CHECK(last_off == 8200 && held_from == 9000 && resumed);
+    }
+    // No blind pulse and no hold at night or without sun data, also while the angle is missing: NEED MOTION (and TOO FAST,
+    // NO ABSOLUTE) halt with NIGHT or NO SUN DATA at once, as with an angle. Sketch budget; a fault keeps its own reason.
+    {
+        n36::Policy c = h; c.resolve_pulses = 10; c.resolve_total = 30; c.resolve_pulse_ms = 100;
+        n36::SunTarget none; // valid = false
+        n36::SunTarget nan_el = sun(121); nan_el.elevation = NAN;
+        const n36::SunTarget skies[] = {sun(121, -1), none, nan_el};
+        const n36::Reason want[] = {n36::Reason::Night, n36::Reason::NoSun, n36::Reason::NoSun};
+        n36::Observation nab; nab.error = n36::Reason::NotAbsolute;
+        for (int i = 0; i < 3; ++i) {
+            for (const n36::Observation& lost : {need, fast, nab}) {
+                n36::Tracking k(c); k.arm(0); unsigned on = 0;
+                for (uint32_t m = 0; m < 3000; ++m) { n36::Observation o = lost; o.at_ms = m; k.observe(o); k.tick(m, skies[i]); if (k.motorOn()) ++on; }
+                CHECK(on == 0 && !k.armed() && !k.holding() && k.reason() == want[i] && k.resolvePulsesThisArm() == 0);
+            }
+        }
+        // Night falls during a blind pulse: the motor stops at that tick with NIGHT.
+        n36::Tracking k(c); k.arm(0);
+        for (uint32_t m = 0; m < 50; ++m) { n36::Observation o = need; o.at_ms = m; k.observe(o); k.tick(m, sun(121)); }
+        CHECK(k.motorOn());
+        n36::Observation o = need; o.at_ms = 50; k.observe(o); k.tick(50, sun(121, -1));
+        CHECK(!k.motorOn() && !k.armed() && k.reason() == n36::Reason::Night);
+        // A sensor fault at night keeps its own reason.
+        n36::Observation bad = need; bad.degraded = true;
+        n36::Tracking f(c); f.arm(0); f.observe(bad); f.tick(0, sun(121, -1)); CHECK(!f.armed() && f.reason() == n36::Reason::NeedMotion);
+    }
+    // Without hold the budget stays per arm, and resolve_total changes nothing below it.
+    n36::Policy q = latched(); q.resolve_pulses = 2; q.resolve_total = 5;
+    n36::Tracking s(q); s.arm(0); s.observe(need); on = 0;
+    for (uint32_t k = 0; k <= 3000; ++k) { s.tick(k, sun(121)); if (s.motorOn()) ++on; }
+    CHECK(on == 200 && !s.armed() && s.resolvePulsesThisArm() == 2);
+    // Without hold a valid angle between two losses does not refill: one pulse used, one left for the whole arm.
+    n36::Tracking w(q); w.arm(0); uint32_t at = 0; unsigned won = 0;
+    auto step = [&](const n36::Observation& o, uint32_t span) { for (uint32_t e = at + span; at < e; ++at) { n36::Observation c = o; c.at_ms = at; w.observe(c); w.tick(at, sun(121)); if (w.motorOn()) ++won; } };
+    step(need, 500); CHECK(won == 100 && w.armed() && w.resolvePulsesUsed() == 1);
+    step(obs(121, 0), 600); CHECK(w.armed() && w.resolvePulsesUsed() == 1);
+    won = 0; step(need, 3000); CHECK(won == 100 && !w.armed() && w.resolvePulsesThisArm() == 2);
+}
 static void settling_tests() {
     n36::Observation need; need.error = n36::Reason::NeedMotion;
-    n36::Tracking t; t.arm(0); t.observe(obs(120, 0)); t.tick(0, sun(121)); CHECK(t.motorOn());
+    n36::Tracking t(latched()); t.arm(0); t.observe(obs(120, 0)); t.tick(0, sun(121)); CHECK(t.motorOn());
     t.observe(obs(120.3f, 20)); t.tick(20, sun(121)); CHECK(!t.motorOn());
     t.observe(need); t.tick(100, sun(121)); CHECK(t.armed() && t.reason() == n36::Reason::Cooldown); // lock lost while coasting: wait
     t.tick(819, sun(121)); CHECK(t.armed());
     t.tick(820, sun(121)); CHECK(!t.armed() && t.reason() == n36::Reason::NeedMotion);           // still lost after the gap: halt
+    // Default policy: after the gap the loss is held, not latched, and a valid angle resumes without B.
+    n36::Tracking d; d.arm(0); d.observe(obs(120, 0)); d.tick(0, sun(121)); CHECK(d.motorOn());
+    d.observe(obs(120.3f, 20)); d.tick(20, sun(121)); CHECK(!d.motorOn());
+    d.observe(need); d.tick(820, sun(121)); CHECK(d.armed() && d.holding() && !d.motorOn() && d.reason() == n36::Reason::NeedMotion);
+    d.observe(obs(120.3f, 2000)); d.tick(2000, sun(121)); CHECK(d.armed() && !d.holding() && d.motorOn());
     n36::Tracking m; m.arm(0); m.observe(obs(120, 0)); m.tick(0, sun(121)); CHECK(m.motorOn());
     m.observe(need); m.tick(10, sun(121)); CHECK(!m.motorOn() && m.armed() && m.reason() == n36::Reason::Cooldown); // lock lost mid-pulse: motor off at once
     m.observe(obs(120.4f, 900)); m.tick(900, sun(121)); CHECK(m.motorOn()); // re-locked after the gap: tracking resumes
@@ -151,7 +403,7 @@ static void settling_tests() {
     CHECK(!b.armed() && b.reason() == n36::Reason::BusError); // a bus error is never "settling"
 }
 static void scan_tests() {
-    n36::ScanProfile profile; profile.period_us = 20000; profile.settle_us = 2000; profile.blank_us = 500; profile.stable_reads = 2;
+    n36::ScanProfile profile; profile.period_us = 50000; profile.settle_us = 2000; profile.blank_us = 500; profile.stable_reads = 3;
     TwoWire bus; registers(bus, 120); bus.status[6] = 3; bus.status[25] &= ~2; // stopped, unconfigured
     m2enc::M2Encoder enc(bus); CHECK(enc.begin() == m2enc::Ok);
     CHECK(n36::readEncoder(enc, 0, 0).error == n36::Reason::NotScanning);
@@ -160,6 +412,13 @@ static void scan_tests() {
     m2enc::Reading r; s.service(enc, r, 50); CHECK(s.state() == n36::ScanStarter::Starting && bus.last_op == m2enc::M2_START);
     s.service(enc, r, 100); CHECK(s.state() == n36::ScanStarter::Done && bus.command_count == 2);
     CHECK(n36::readEncoder(enc, 100, 0).valid);
+    // A profile outside the sensor's limits is refused (M2_RANGE): 10 x (2000 + 500) us > 20000 us.
+    TwoWire range; registers(range, 120); range.status[6] = 3; range.status[25] &= ~2;
+    m2enc::M2Encoder e1(range); CHECK(e1.begin() == m2enc::Ok);
+    n36::ScanProfile tight = profile; tight.period_us = 20000; tight.stable_reads = 2; n36::ScanStarter s1(tight);
+    CHECK(s1.request(e1, 0)); s1.service(e1, r, 50);
+    CHECK(s1.state() == n36::ScanStarter::Failed && s1.lastResult() == m2enc::M2_RANGE && range.command_count == 1);
+    CHECK(n36::readEncoder(e1, 100, 0).error == n36::Reason::NotScanning);
     // Rejected receipt fails, does not retry with a new id.
     TwoWire rej; registers(rej, 120); rej.status[6] = 3; rej.ack_result = m2enc::M2_MUST_STOP;
     m2enc::M2Encoder e2(rej); CHECK(e2.begin() == m2enc::Ok); n36::ScanStarter s2(profile); CHECK(s2.request(e2, 0));
@@ -227,7 +486,8 @@ static void world_tests() {
         for (uint32_t ms = 0; ms <= 60000; ++ms) {
             fake_ms = ms; plant.step(tracking.motorOn()); lock.observe(plant.velocity, 1);
             auto target = sun(float(121 + .003 * ms / 1000.0));
-            if (ms % 50 == 0) { registers(bus, plant.angle); if (!lock.locked) bus.status[7] |= fabs(plant.velocity) > lock.ceiling ? m2enc::TooFast | m2enc::NeedMotion : m2enc::NeedMotion; tracking.observe(n36::readEncoder(enc, ms, 0)); }
+            // Lost lock as the board reports it: state 1, no angle, NeedMotion, and TooFast while outrun.
+            if (ms % 50 == 0) { registers(bus, plant.angle); if (!lock.locked) unlockedFrame(bus, 1, fabs(plant.velocity) > lock.ceiling ? m2enc::TooFast : 0); tracking.observe(n36::readEncoder(enc, ms, 0)); }
             tracking.tick(ms, target);
             if (tracking.motorOn() && !was_on) ++pulses; was_on = tracking.motorOn();
             CHECK(tracking.pulseLengthMs() <= 200);
@@ -237,9 +497,27 @@ static void world_tests() {
             // Re-lock at rest: the controller keeps tracking; the error stays within the wait band and never ALIGN MANUALLY.
             CHECK(tracking.armed() && max_err < 2.0);
         } else {
-            // No re-lock: the first pulse breaks the lock, the default policy halts on NEED MOTION with no blind motion.
+            // No re-lock: the first pulse breaks the lock; the default policy holds 5 s, then halts on NEED MOTION, with no blind motion.
             CHECK(!tracking.armed() && tracking.reason() == n36::Reason::NeedMotion && pulses <= 3 && plant.angle - start < 2.0);
         }
+        ++scenarios;
+    }
+    // The same firmware-like fast plants (no re-lock) with the sketch's blind resolve budget (10 per loss, 30 per arm, 100 ms,
+    // hold 5 s). Every blind pulse outruns the scan, so TOO FAST cuts it short; each one still uses up the budget, and the
+    // controller halts after 10 of them and the hold instead of pulsing blind without end.
+    for (double rate : {10.0, 40.0}) {
+        Plant plant; plant.rate = rate; plant.tau = .05; LockModel lock; lock.rest_resolves = false;
+        TwoWire bus; registers(bus, 120); m2enc::M2Encoder enc(bus); CHECK(enc.begin()==m2enc::Ok);
+        n36::Policy p; p.resolve_pulses = 10; p.resolve_total = 30; p.resolve_pulse_ms = 100; p.hold_ms = 5000; p.wait_deg = 2.0f;
+        n36::Tracking tracking(p); tracking.arm(0); double start = plant.angle; unsigned pulses = 0; bool was_on = false;
+        for (uint32_t ms = 0; ms <= 60000; ++ms) {
+            fake_ms = ms; plant.step(tracking.motorOn()); lock.observe(plant.velocity, 1);
+            if (ms % 50 == 0) { registers(bus, plant.angle); if (!lock.locked) unlockedFrame(bus, 1, fabs(plant.velocity) > lock.ceiling ? m2enc::TooFast : 0); tracking.observe(n36::readEncoder(enc, ms, 0)); }
+            tracking.tick(ms, sun(float(121 + .003 * ms / 1000.0)));
+            if (tracking.motorOn() && !was_on) ++pulses; was_on = tracking.motorOn();
+        }
+        CHECK(!tracking.armed() && tracking.resolvePulsesThisArm() == 10 && pulses <= 3 + 10); // up to 3 tracking pulses before the lock breaks
+        CHECK(plant.angle - start < 10 * .1 * rate + 2.0); // 10 blind pulses of at most 100 ms each, plus the tracking pulses and coasting
         ++scenarios;
     }
     for (double rate : {.4, .8, 1.2}) for (double inertia : {.02, .08}) {
@@ -254,6 +532,21 @@ static void world_tests() {
             tracking.tick(ms, target);
             if (tracking.motorOn()) { ++pulse; if (pulse > max_pulse) max_pulse = pulse; } else pulse = 0;
             CHECK(tracking.armed()); CHECK(pulse <= 200);
+            if (ms > 30000) { double error = n36::distance(plant.angle, target.azimuth); if (error > max_error) max_error = error; CHECK(error < .65); }
+        }
+        ++scenarios;
+    }
+    // Wiring not verified yet: the sensor sets PROBATION on every frame and still marks the angle valid
+    // (sensor image 50db0200 after a power-up, until about 324 cells of travel). Tracking must not stop on it.
+    {
+        Plant plant; TwoWire bus; registers(bus, plant.angle); m2enc::M2Encoder enc(bus); CHECK(enc.begin()==m2enc::Ok);
+        n36::Tracking tracking; tracking.arm(0);
+        for (uint32_t ms = 0; ms < 120000; ++ms) {
+            fake_ms=ms; plant.step(tracking.motorOn());
+            auto target = sun(float(121 + .003 * ms / 1000.0));
+            if (ms % 50 == 0) { registers(bus, plant.angle); bus.status[7] |= m2enc::Probation; tracking.observe(n36::readEncoder(enc, ms, 0)); }
+            tracking.tick(ms, target);
+            CHECK(tracking.armed());
             if (ms > 30000) { double error = n36::distance(plant.angle, target.azimuth); if (error > max_error) max_error = error; CHECK(error < .65); }
         }
         ++scenarios;
@@ -283,4 +576,4 @@ static void world_tests() {
     printf("{\"world_scenarios\":%u,\"max_tracking_error_deg\":%.6f,\"max_pulse_ms\":%u,\"checks\":%u,\"physical_proven\":false}\n",
            scenarios, max_error, max_pulse, checks);
 }
-int main() { adapter_tests(); controller_tests(); resolve_tests(); settling_tests(); scan_tests(); table_tests(); world_tests(); return 0; }
+int main() { adapter_tests(); controller_tests(); resolve_tests(); hold_tests(); settling_tests(); scan_tests(); table_tests(); world_tests(); return 0; }

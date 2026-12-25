@@ -16,6 +16,13 @@ class TwoWire {
         }
         return c;
     }
+    static uint32_t u32(const uint8_t* p) { return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24); }
+    // FIXED/AUTO argument limits as the sensor checks them (M2Encoder docs/protocol.md, "Commands").
+    static bool profileAccepted(const uint8_t* p) {
+        const uint32_t lo = u32(p + 5), hi = u32(p + 9), settle = u32(p + 13), blank = u32(p + 17);
+        return lo >= 1000 && hi <= 1000000 && lo <= hi && settle >= 10 && settle <= 10000 && blank >= 10 && blank <= 10000 &&
+               p[21] >= 2 && p[21] <= 32 && p[22] <= 1 && 10ULL * (settle + blank) <= lo && (p[4] != 3 || lo == hi);
+    }
 public:
     void begin(int, int) {}
     void setClock(uint32_t) {}
@@ -34,7 +41,8 @@ public:
             last_id = uint16_t(p[2] | (p[3] << 8)); last_op = p[4];
             if (auto_ack) {
                 status[2] = p[2]; status[3] = p[3]; status[4] = ack_result;
-                if (ack_result == 0) {
+                if (ack_result == 0 && (last_op == 3 || last_op == 4) && !profileAccepted(p)) status[4] = 5; // M2_RANGE
+                if (status[4] == 0) {
                     if (last_op == 3 || last_op == 4) { status[5] = last_op; status[25] |= 2; }   // FIXED/AUTO configured
                     if (last_op == 2) status[6] = 2;                                             // START -> running
                     if (last_op == 1) status[6] = 3;                                             // STOP
