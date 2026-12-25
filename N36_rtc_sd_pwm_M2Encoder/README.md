@@ -191,7 +191,10 @@ To get exactly the earlier behaviour, build with
 
 Never held, with any setting: a bus error, a sensor fault (degraded or bit
 fault), a sensor restart, PROBATION without an angle, NOT SCANNING, SENSOR
-CONFIG, a stale reading, NO MOTION, ALIGN MANUALLY and NIGHT. These latch until B.
+CONFIG, a stale reading, NO MOTION, ALIGN MANUALLY, NIGHT and NO SUN DATA. These latch until B.
+NIGHT and NO SUN DATA are checked also while the angle is missing, before any blind
+pulse or hold, with the same test as with an angle: no blind pulse runs at night or
+without valid sun data. A sensor fault keeps its own reason.
 
 Blind pulses move the shaft without a measured angle, and this drive cannot
 back up. They run only with both motor flags set and only after B. The
@@ -215,7 +218,8 @@ tracking pulse before it.
 
 The world-model and sketch tests cover hold, both budgets, the first angle by
 blind pulses, resume without B from inside the hold after the blind pulses have
-ended, and a tracking pulse that loses the lock. They reject the 15 mutants of
+ended, a tracking pulse that loses the lock, and night or no sun data without an
+angle. They reject the 16 mutants of
 them in `test/run_world.py` (the names starting with `resolve_`, `hold_`,
 `loss_` and `blind_`), and four sketch builds with `N36_HOLD_MS` 0 or 1, motor
 off and on, must fail: there the tracker latches without a hold. The sensor
@@ -316,7 +320,7 @@ on NEED MOTION after bounded motion and the 5 s hold), NACK/short-read
 recovery and jam/frozen register cases; unit cases add north wrap, stale data, night, STOP, no rearm,
 bad firmware/status/range, CRC corruption, origin adjustment, device TTL and
 expiry during the second read, and sun-table boundaries. ASan/UBSan check host runs.
-Thirty-one separately compiled gate-removal mutants must fail at runtime, not merely
+Thirty-two separately compiled gate-removal mutants must fail at runtime, not merely
 fail compilation. `test/validation.json` records the observed result and source
 hashes. Model error/PWM timings are not hardware specifications, all-input
 proof, ESP32 instruction timing or sensor-firmware emulation.

@@ -315,6 +315,32 @@ static void hold_tests() {
         }
         CHECK(last_off == 8200 && held_from == 9000 && resumed);
     }
+    // No blind pulse and no hold at night or without sun data, also while the angle is missing: NEED MOTION (and TOO FAST,
+    // NO ABSOLUTE) halt with NIGHT or NO SUN DATA at once, as with an angle. Sketch budget; a fault keeps its own reason.
+    {
+        n36::Policy c = h; c.resolve_pulses = 10; c.resolve_total = 30; c.resolve_pulse_ms = 100;
+        n36::SunTarget none; // valid = false
+        n36::SunTarget nan_el = sun(121); nan_el.elevation = NAN;
+        const n36::SunTarget skies[] = {sun(121, -1), none, nan_el};
+        const n36::Reason want[] = {n36::Reason::Night, n36::Reason::NoSun, n36::Reason::NoSun};
+        n36::Observation nab; nab.error = n36::Reason::NotAbsolute;
+        for (int i = 0; i < 3; ++i) {
+            for (const n36::Observation& lost : {need, fast, nab}) {
+                n36::Tracking k(c); k.arm(0); unsigned on = 0;
+                for (uint32_t m = 0; m < 3000; ++m) { n36::Observation o = lost; o.at_ms = m; k.observe(o); k.tick(m, skies[i]); if (k.motorOn()) ++on; }
+                CHECK(on == 0 && !k.armed() && !k.holding() && k.reason() == want[i] && k.resolvePulsesThisArm() == 0);
+            }
+        }
+        // Night falls during a blind pulse: the motor stops at that tick with NIGHT.
+        n36::Tracking k(c); k.arm(0);
+        for (uint32_t m = 0; m < 50; ++m) { n36::Observation o = need; o.at_ms = m; k.observe(o); k.tick(m, sun(121)); }
+        CHECK(k.motorOn());
+        n36::Observation o = need; o.at_ms = 50; k.observe(o); k.tick(50, sun(121, -1));
+        CHECK(!k.motorOn() && !k.armed() && k.reason() == n36::Reason::Night);
+        // A sensor fault at night keeps its own reason.
+        n36::Observation bad = need; bad.degraded = true;
+        n36::Tracking f(c); f.arm(0); f.observe(bad); f.tick(0, sun(121, -1)); CHECK(!f.armed() && f.reason() == n36::Reason::NeedMotion);
+    }
     // Without hold the budget stays per arm, and resolve_total changes nothing below it.
     n36::Policy q = latched(); q.resolve_pulses = 2; q.resolve_total = 5;
     n36::Tracking s(q); s.arm(0); s.observe(need); on = 0;

@@ -92,6 +92,13 @@ public:
         pulse_len_ = policy_.adaptive ? policy_.min_pulse_ms : policy_.pulse_ms;
         anchor_ = NAN; last_tick_ = now; reason_ = Reason::Disarmed;
     }
+    // NO SUN DATA or NIGHT, or Ok when the sun target can be tracked. The same test with or without an angle.
+    static Reason sunFault(const SunTarget& sun) {
+        if (!sun.valid || !isfinite(sun.azimuth) || !isfinite(sun.elevation) ||
+            sun.azimuth < 0 || sun.azimuth >= 360 || sun.elevation < -90 || sun.elevation > 90) return Reason::NoSun;
+        if (sun.elevation <= 0) return Reason::Night;
+        return Reason::Ok;
+    }
     void tick(uint32_t now, const SunTarget& sun) {
         uint32_t elapsed = now - last_tick_; last_tick_ = now;
         if (on_) on_ms_ += elapsed;
@@ -101,6 +108,12 @@ public:
             if (!in_loss_) { in_loss_ = true; loss_since_ = now; }
             // The loss deadline: fixed when the loss starts, not moved by TOO FAST / NO ABSOLUTE / NEED MOTION alternation.
             if (policy_.hold_ms && now - loss_since_ >= lossSpan()) { halt(observation_.error, now); return; }
+            // While coasting after a pulse the sensor may lose lock (NEED MOTION) or hand back a non-absolute sample;
+            // that is expected until the gap has elapsed, so keep waiting instead of halting.
+            bool motion_only = observed_ && (observation_.error == Reason::NeedMotion || observation_.error == Reason::NotAbsolute || observation_.error == Reason::TooFast);
+            // No blind pulse and no hold at night or without sun data: stop as with an angle (a fault keeps its own reason).
+            const Reason sun_fault = motion_only && !observation_.degraded ? sunFault(sun) : Reason::Ok;
+            if (sun_fault != Reason::Ok) { halt(sun_fault, now); return; }
             // Bounded blind resolve: only NEED MOTION, only without a sensor fault, only within budget. A tracking pulse that
             // loses the lock is not continued as a blind one: it stops below at once, and blind pulses may follow its gap.
             if (observed_ && observation_.error == Reason::NeedMotion && !observation_.degraded && (!on_ || blind_) &&
@@ -114,9 +127,6 @@ public:
                 }
                 reason_ = Reason::NeedMotion; return;
             }
-            // While coasting after a pulse the sensor may lose lock (NEED MOTION) or hand back a non-absolute sample;
-            // that is expected until the gap has elapsed, so keep waiting instead of halting.
-            bool motion_only = observed_ && (observation_.error == Reason::NeedMotion || observation_.error == Reason::NotAbsolute || observation_.error == Reason::TooFast);
             // Lock lost mid-pulse: stop now, settle. A blind pulse cut short (TOO FAST while it runs) still uses up one of the
             // budget, or a shaft that outruns the scan on every pulse would get blind pulses without end. Its start angle is unknown,
             // so it teaches no rate.
@@ -138,11 +148,8 @@ public:
         if (policy_.hold_ms) resolves_ = 0; // a valid angle ends the loss: the next one gets its own resolve budget
         if (now - observation_.at_ms >= policy_.sample_ttl_ms) { halt(Reason::Stale, now); return; }
         if (now - observation_.at_ms >= observation_.valid_for_ms) { halt(Reason::Stale, now); return; }
-        if (!sun.valid || !isfinite(sun.azimuth) || !isfinite(sun.elevation) ||
-            sun.azimuth < 0 || sun.azimuth >= 360 || sun.elevation < -90 || sun.elevation > 90) {
-            halt(Reason::NoSun, now); return;
-        }
-        if (sun.elevation <= 0) { halt(Reason::Night, now); return; }
+        const Reason sun_fault = sunFault(sun);
+        if (sun_fault != Reason::Ok) { halt(sun_fault, now); return; }
         if (!isfinite(anchor_) || distance(anchor_, observation_.degrees) >= policy_.motion_deg) {
             anchor_ = observation_.degrees; on_ms_ = 0;
         }
